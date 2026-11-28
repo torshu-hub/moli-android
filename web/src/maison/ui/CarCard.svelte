@@ -236,7 +236,7 @@
   </div>
 
   {#if has('schedule')}<CarSchedule {id} />{/if}
-  {#if has('driving_days') || has('trips_month') || has('trips_today') || has('consumption_30d')}<CarTrips {id} />{/if}
+  {#if has('driving_days') || has('driving_summary') || has('trips_month') || has('trips_today')}<CarTrips {id} />{/if}
 </section>
 
 <style>

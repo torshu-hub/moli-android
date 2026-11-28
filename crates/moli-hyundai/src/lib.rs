@@ -185,11 +185,7 @@ fn reading(key: &str) -> PointSpec {
             spec(key, plain(), unit("bar"), o, true, false)
         }
         "outside_temperature" => spec(key, plain(), Some(Unit::Celsius), o, true, false),
-        "consumption_30d" => spec(key, plain(), unit("kWh/100 km"), o, true, false),
-        "energy_used_total" | "energy_regenerated_total" => {
-            spec(key, plain(), Some(Unit::KiloWattHour), o, true, false)
-        }
-        "driving_days" | "trips_month" | "trips_today" => {
+        "driving_summary" | "driving_months" | "driving_days" | "trips_month" | "trips_today" => {
             spec(key, Kind::Text, None, o, true, false)
         }
         "seat_front_left" | "seat_front_right" | "seat_rear_left" | "seat_rear_right" => {
@@ -204,12 +200,12 @@ fn reading(key: &str) -> PointSpec {
 
 /// What the car's driving history gives (electric cars), read every 6 hours.
 const DRIVING_POINTS: [&str; 6] = [
-    "consumption_30d",
-    "energy_used_total",
-    "energy_regenerated_total",
+    "driving_summary",
+    "driving_months",
     "driving_days",
     "trips_month",
     "trips_today",
+    "trips_day",
 ];
 
 /// The settings of the next climate start, kept by Moli (`private_state`).
@@ -376,6 +372,17 @@ fn car_points(car: &Car, gps: bool, known: &BTreeSet<&'static str>) -> Vec<Point
                 put(reading(key));
             }
         }
+        // The trips of a day, on demand: write its date, read them back.
+        if known.contains("trips_month") {
+            put(spec(
+                "trips_day",
+                Kind::Text,
+                None,
+                Semantic::Other,
+                true,
+                true,
+            ));
+        }
         if car.recent() && known.contains("v2l_limit") {
             put(writable(reading("v2l_limit")));
         }
@@ -500,6 +507,8 @@ pub(crate) enum Order {
     Wake,
     /// The climate at full heat in one touch.
     ClimateMax,
+    /// The trips of one day (`YYYYMMDD`), read now.
+    TripsDay(String),
     /// The departures and off-peak charging, as the car page sends them.
     Schedule(model::Schedule),
     Hazard {
@@ -545,6 +554,7 @@ pub(crate) fn plan(
     let bad = || moli_i18n::tr!("pilotes.hyundai.valeur_refusee", key = key);
     Ok(match key {
         "climate_max" => Order::ClimateMax,
+        "trips_day" => Order::TripsDay(day_of(&as_text(value)).ok_or_else(bad)?),
         k if k.starts_with("climate_") => Order::Setting(k.to_owned(), value.clone()),
         "locked" => Order::Lock(as_bool(value).ok_or_else(bad)?),
         "climate" => Order::Climate(as_bool(value).ok_or_else(bad)?),
@@ -590,6 +600,19 @@ pub(crate) fn plan(
     })
 }
 
+/// A day asked by the car page (`YYYY-MM-DD`), as Hyundai takes it (`YYYYMMDD`).
+fn day_of(text: &str) -> Option<String> {
+    let digits: String = text.trim().chars().filter(char::is_ascii_digit).collect();
+    let ok = digits.len() == 8
+        && jiff::civil::Date::new(
+            digits[..4].parse().ok()?,
+            digits[4..6].parse().ok()?,
+            digits[6..].parse().ok()?,
+        )
+        .is_ok();
+    ok.then_some(digits)
+}
+
 fn seat_codes(settings: &Settings) -> [i64; 4] {
     std::array::from_fn(|i| model::seat_code(&settings.seats[i]))
 }
@@ -616,7 +639,7 @@ pub(crate) fn call_of(
     let recent = car.recent();
     let word = |on: bool, yes: &str, no: &str| if on { yes.to_owned() } else { no.to_owned() };
     Some(match order {
-        Order::Setting(..) | Order::Wake => return None,
+        Order::Setting(..) | Order::Wake | Order::TripsDay(_) => return None,
         Order::ClimateMax => {
             return call_of(&Order::Climate(true), car, &settings.at_max(), device_id);
         }
@@ -1078,7 +1101,10 @@ impl State<'_> {
             )
             .await
         {
-            Ok(a) => values.extend(model::trips_day(&a).map(|v| ("trips_today", v))),
+            Ok(a) => values.extend(
+                model::trips_day(&a, &today.strftime("%Y-%m-%d").to_string())
+                    .map(|v| ("trips_today", v)),
+            ),
             Err(e) => {
                 tracing::info!(instance = %ctx.instance(), error = %e, "hyundai: no trips of the day");
             }
@@ -1180,6 +1206,28 @@ impl State<'_> {
                         "pilotes.hyundai.valeur_refusee",
                         key = key
                     )));
+                }
+            }
+            Order::TripsDay(day) => {
+                let body = json!({"tripPeriodType": 1, "setTripDay": day});
+                let call = Call::post(
+                    format!("/api/v1/spa/vehicles/{}/tripinfo", car.id),
+                    body,
+                    car.ccs2,
+                    false,
+                );
+                match self.client.call(ctx, &call).await {
+                    Ok(answer) => {
+                        let date = format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..]);
+                        if let Some(value) = model::trips_day(&answer, &date) {
+                            ctx.set_state(&id, "trips_day", value);
+                        }
+                        cmd.reply(Ok(()));
+                    }
+                    Err(e) => {
+                        cmd.reply(Err(refusal_words(&e)));
+                        self.note(ctx, "trips of a day", &e);
+                    }
                 }
             }
             Order::Wake => match self.wake(ctx, i).await {

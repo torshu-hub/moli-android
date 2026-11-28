@@ -422,25 +422,45 @@ fn the_departures_are_read_from_the_car_and_sent_whole() {
 
 #[test]
 fn the_driving_history_and_trips_read_into_values() {
-    let all = json!({"resMsg": {"drivingInfo": [{"totalPwrCsp": 1_234_500, "regenPwr": 210_000, "consumption30d": 165}]}});
-    let days = json!({"resMsg": {"drivingInfoDetail": [
-        {"drivingDate": "20261127", "totalPwrCsp": 5400, "climatePwrCsp": 800, "regenPwr": 1200, "calculativeOdo": 32},
-        {"drivingDate": "20261126", "totalPwrCsp": 3000, "calculativeOdo": 18}
-    ]}});
-    let r: HashMap<_, _> = model::driving(&all, &days).into_iter().collect();
-    assert_eq!(r["energy_used_total"], Value::Float(1234.5));
-    assert_eq!(r["energy_regenerated_total"], Value::Float(210.0));
-    assert_eq!(
-        r["consumption_30d"],
-        Value::Float(16.5),
-        "165 Wh/km is 16.5 kWh/100 km"
-    );
-    let Value::Text(text) = &r["driving_days"] else {
-        panic!()
+    // The shapes of real answers (a 2022 IONIQ 5, kia_uvo #1031): period 0
+    // sums the months listed, period 1 averages a day driven.
+    let row = |period: i64, date: &str, wh: i64, km: f64| {
+        json!({"drivingPeriod": period, "drivingDate": date, "totalPwrCsp": wh, "motorPwrCsp": wh * 3 / 4,
+               "climatePwrCsp": wh / 5, "eDPwrCsp": wh / 20, "batteryMgPwrCsp": 0, "regenPwr": wh / 4, "calculativeOdo": km})
     };
-    let rows: Json = serde_json::from_str(text).unwrap();
-    assert_eq!(rows[0]["date"], "2026-11-26", "oldest first");
-    assert_eq!(rows[1]["kwh"], 5.4);
+    let all = json!({"resMsg": {
+        "drivingInfo": [row(0, "", 283_603, 1530.0), row(1, "", 10_907, 58.846)],
+        "drivingInfoDetail": [row(1, "202502", 41_595, 239.0), row(1, "202501", 242_008, 1291.0)]
+    }});
+    let days = json!({"resMsg": {
+        "drivingInfo": [row(0, "", 283_603, 1530.0), row(1, "", 10_907, 58.846), row(2, "", 16_140, 100.0)],
+        "drivingInfoDetail": [row(0, "20250205", 16_140, 100.0), row(0, "20250204", 13_642, 78.0)]
+    }});
+    let r: HashMap<_, _> = model::driving(&all, &days).into_iter().collect();
+    let read = |k: &str| -> Json {
+        let Value::Text(text) = &r[k] else {
+            panic!("{k}")
+        };
+        serde_json::from_str(text).unwrap()
+    };
+    let summary = read("driving_summary");
+    assert_eq!(summary["total"]["kwh"], 283.6);
+    assert_eq!(summary["total"]["km"], 1530.0);
+    assert_eq!(summary["total"]["regen_kwh"], 70.9);
+    assert_eq!(summary["average_day"]["km"], 58.8);
+    assert_eq!(
+        (summary["from"].as_str(), summary["to"].as_str()),
+        (Some("2025-01"), Some("2025-02"))
+    );
+    let months = read("driving_months");
+    assert_eq!(months[0]["month"], "2025-01", "oldest first");
+    assert_eq!(months[1]["electronics_kwh"], 2.1);
+    let d = read("driving_days");
+    assert_eq!(d[0]["date"], "2025-02-04");
+    assert_eq!(d[1]["kwh"], 16.1);
+    assert_eq!(d[1]["motor_kwh"], 12.1);
+    assert_eq!(d[1]["battery_care_kwh"], 0.0);
+    assert!(!r.contains_key("consumption_30d"));
 
     let month = json!({"resMsg": {"tripDist": 640, "tripDrvTime": 720, "tripIdleTime": 30, "tripAvgSpeed": 48, "tripMaxSpeed": 128,
         "monthTripDayCnt": 1, "tripDayList": [{"tripDayInMonth": "20261127", "tripCntDay": 2}]}});
@@ -449,17 +469,50 @@ fn the_driving_history_and_trips_read_into_values() {
     };
     let m: Json = serde_json::from_str(&text).unwrap();
     assert_eq!(
-        (m["month"].as_str(), m["km"].as_f64()),
-        (Some("2026-11"), Some(640.0))
+        (
+            m["month"].as_str(),
+            m["km"].as_f64(),
+            m["idle_min"].as_f64()
+        ),
+        (Some("2026-11"), Some(640.0), Some(30.0))
     );
-    let day = json!({"resMsg": {"dayTripList": [{"tripList": [{"tripTime": "081200", "tripDist": 14, "tripDrvTime": 21, "tripAvgSpeed": 40, "tripMaxSpeed": 90}]}]}});
-    let Some(Value::Text(text)) = model::trips_day(&day) else {
+    assert_eq!(m["days"][0]["trips"], 2.0);
+
+    let day = json!({"resMsg": {"dayTripList": [{"tripDist": 38, "tripDrvTime": 43, "tripIdleTime": 4, "tripAvgSpeed": 52, "tripMaxSpeed": 116,
+        "tripList": [{"tripTime": "153200", "tripDist": 17, "tripDrvTime": 21, "tripIdleTime": 2, "tripAvgSpeed": 57, "tripMaxSpeed": 105},
+                     {"tripTime": "233000", "tripDist": 21, "tripDrvTime": 40, "tripIdleTime": 2, "tripAvgSpeed": 66, "tripMaxSpeed": 116}]}]}});
+    let Some(Value::Text(text)) = model::trips_day(&day, "2026-11-28") else {
         panic!()
     };
     let d: Json = serde_json::from_str(&text).unwrap();
-    assert_eq!(d[0]["time"], "08:12");
+    assert_eq!(d["date"], "2026-11-28");
+    assert_eq!(d["day"]["km"], 38.0);
     assert_eq!(
-        model::trips_day(&json!({"resMsg": {"dayTripList": []}})),
-        Some(Value::Text("[]".into()))
+        (
+            d["trips"][0]["time"].as_str(),
+            d["trips"][0]["end"].as_str()
+        ),
+        (Some("15:32"), Some("15:55"))
     );
+    assert_eq!(d["trips"][1]["end"], "00:12", "past midnight");
+    let Some(Value::Text(empty)) =
+        model::trips_day(&json!({"resMsg": {"dayTripList": []}}), "2026-11-28")
+    else {
+        panic!()
+    };
+    assert_eq!(
+        serde_json::from_str::<Json>(&empty).unwrap()["trips"],
+        json!([])
+    );
+}
+
+#[test]
+fn a_day_is_asked_as_hyundai_takes_it() {
+    let none = |_: &str| None;
+    assert_eq!(
+        plan("trips_day", &Value::Text("2026-11-27".into()), none),
+        Ok(Order::TripsDay("20261127".into()))
+    );
+    assert!(plan("trips_day", &Value::Text("2026-02-30".into()), none).is_err());
+    assert!(plan("trips_day", &Value::Text("hier".into()), none).is_err());
 }

@@ -755,41 +755,82 @@ fn compact_day(text: &str) -> Option<String> {
         .then(|| format!("{}-{}-{}", &t[0..4], &t[4..6], &t[6..8]))
 }
 
-/// The driving history (`drvhistory`, all time and the last 30 days): the
-/// energy used and given back, the average of 30 days, each day's figures.
+/// A history row's distance and energy, with its parts (Hyundai's names:
+/// motor, climate, on-board electronics `eDPwrCsp`, battery care, regenerated).
+fn energy_row(d: &Json) -> Json {
+    serde_json::json!({
+        "km": number(d, "calculativeOdo").map(|k| (k * 10.0).round() / 10.0),
+        "kwh": kwh(d, "totalPwrCsp"),
+        "motor_kwh": kwh(d, "motorPwrCsp"),
+        "climate_kwh": kwh(d, "climatePwrCsp"),
+        "electronics_kwh": kwh(d, "eDPwrCsp").or_else(|| kwh(d, "edPwrCsp")),
+        "battery_care_kwh": kwh(d, "batteryMgPwrCsp"),
+        "regen_kwh": kwh(d, "regenPwr"),
+    })
+}
+
+fn compact_month(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() == 6 && t.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("{}-{}", &t[0..4], &t[4..6]))
+}
+
+/// The driving history (`drvhistory`). As Hyundai answers it (seen on a
+/// 2022 IONIQ 5): `drivingInfo` period 0 is the sum of the months it keeps,
+/// period 1 the average of a day driven; `drivingInfoDetail` is month by
+/// month in the « all time » answer, day by day in the « 30 days » one.
 pub(crate) fn driving(all_time: &Json, days: &Json) -> Vec<(&'static str, Value)> {
     let mut out = Vec::new();
-    let total = &all_time["resMsg"]["drivingInfo"][0];
-    if total.is_object() {
-        if let Some(v) = kwh(total, "totalPwrCsp") {
-            out.push(("energy_used_total", Value::Float(v)));
-        }
-        if let Some(v) = kwh(total, "regenPwr") {
-            out.push(("energy_regenerated_total", Value::Float(v)));
-        }
-        // Wh/km, said in kWh/100 km.
-        if let Some(v) = number(total, "consumption30d").filter(|v| *v > 0.0) {
-            out.push(("consumption_30d", Value::Float((v * 10.0).round() / 100.0)));
-        }
+    let text = |j: Json| Value::Text(j.to_string().into());
+    let info = |answer: &Json, period: i64| {
+        answer["resMsg"]["drivingInfo"].as_array().and_then(|l| {
+            l.iter()
+                .find(|i| int(i, "drivingPeriod") == Some(period))
+                .cloned()
+        })
+    };
+    let months: Vec<Json> = all_time["resMsg"]["drivingInfoDetail"]
+        .as_array()
+        .map(|l| {
+            let mut rows: Vec<Json> = l
+                .iter()
+                .filter_map(|d| {
+                    let mut row = energy_row(d);
+                    row["month"] = Json::from(compact_month(d["drivingDate"].as_str()?)?);
+                    Some(row)
+                })
+                .collect();
+            rows.sort_by(|a, b| a["month"].as_str().cmp(&b["month"].as_str()));
+            rows
+        })
+        .unwrap_or_default();
+    let total = info(all_time, 0).or_else(|| info(days, 0));
+    let average = info(all_time, 1).or_else(|| info(days, 1));
+    if total.is_some() || average.is_some() {
+        out.push((
+            "driving_summary",
+            text(serde_json::json!({
+                "total": total.as_ref().map(energy_row),
+                "average_day": average.as_ref().map(energy_row),
+                "from": months.first().map(|m| m["month"].clone()),
+                "to": months.last().map(|m| m["month"].clone()),
+            })),
+        ));
+    }
+    if !months.is_empty() {
+        out.push(("driving_months", text(Json::Array(months))));
     }
     if let Some(list) = days["resMsg"]["drivingInfoDetail"].as_array() {
         let mut rows: Vec<Json> = list
             .iter()
             .filter_map(|d| {
-                Some(serde_json::json!({
-                    "date": compact_day(d["drivingDate"].as_str()?)?,
-                    "km": number(d, "calculativeOdo"),
-                    "kwh": kwh(d, "totalPwrCsp"),
-                    "climate_kwh": kwh(d, "climatePwrCsp"),
-                    "regen_kwh": kwh(d, "regenPwr"),
-                }))
+                let mut row = energy_row(d);
+                row["date"] = Json::from(compact_day(d["drivingDate"].as_str()?)?);
+                Some(row)
             })
             .collect();
         rows.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
-        out.push((
-            "driving_days",
-            Value::Text(Json::Array(rows).to_string().into()),
-        ));
+        out.push(("driving_days", text(Json::Array(rows))));
     }
     out
 }
@@ -833,33 +874,68 @@ pub(crate) fn trips_month(answer: &Json, yyyymm: &str) -> Option<Value> {
     ))
 }
 
-/// A day's trips (`tripinfo`, `tripPeriodType` 1).
-pub(crate) fn trips_day(answer: &Json) -> Option<Value> {
+fn trip_figures(t: &Json) -> Json {
+    serde_json::json!({
+        "km": number(t, "tripDist"),
+        "drive_min": number(t, "tripDrvTime"),
+        "idle_min": number(t, "tripIdleTime"),
+        "avg_kmh": number(t, "tripAvgSpeed"),
+        "max_kmh": number(t, "tripMaxSpeed"),
+    })
+}
+
+/// When a trip ended: Hyundai gives its start and its driving and idle
+/// minutes, not its end (`HH:MM`, estimated).
+fn trip_end(start: &str, drive: Option<f64>, idle: Option<f64>) -> Option<String> {
+    if start.len() < 4 {
+        return None;
+    }
+    let h: i64 = start[..2].parse().ok()?;
+    let m: i64 = start[2..4].parse().ok()?;
+    let minutes = whole(drive? + idle.unwrap_or(0.0));
+    let end = (h * 60 + m + minutes).rem_euclid(24 * 60);
+    Some(format!("{:02}:{:02}", end / 60, end % 60))
+}
+
+/// A day's trips (`tripinfo`, `tripPeriodType` 1), `date` asked
+/// (`YYYY-MM-DD`): the day's figures and each trip's.
+pub(crate) fn trips_day(answer: &Json, date: &str) -> Option<Value> {
     let list = answer["resMsg"]["dayTripList"].as_array()?;
-    let trips: Vec<Json> = list
-        .first()
+    let day = list.first();
+    let trips: Vec<Json> = day
         .and_then(|d| d["tripList"].as_array())
         .map(|l| {
-            l.iter()
+            let mut rows: Vec<Json> = l
+                .iter()
                 .map(|t| {
-                    let time = t["tripTime"].as_str().unwrap_or("");
-                    let time = if time.len() >= 4 {
-                        format!("{}:{}", &time[..2], &time[2..4])
+                    let start = t["tripTime"].as_str().unwrap_or("");
+                    let mut row = trip_figures(t);
+                    row["time"] = Json::from(if start.len() >= 4 {
+                        format!("{}:{}", &start[..2], &start[2..4])
                     } else {
                         String::new()
-                    };
-                    serde_json::json!({
-                        "time": time,
-                        "km": number(t, "tripDist"),
-                        "drive_min": number(t, "tripDrvTime"),
-                        "avg_kmh": number(t, "tripAvgSpeed"),
-                        "max_kmh": number(t, "tripMaxSpeed"),
-                    })
+                    });
+                    row["end"] = Json::from(trip_end(
+                        start,
+                        number(t, "tripDrvTime"),
+                        number(t, "tripIdleTime"),
+                    ));
+                    row
                 })
-                .collect()
+                .collect();
+            rows.sort_by(|a, b| a["time"].as_str().cmp(&b["time"].as_str()));
+            rows
         })
         .unwrap_or_default();
-    Some(Value::Text(Json::Array(trips).to_string().into()))
+    Some(Value::Text(
+        serde_json::json!({
+            "date": date,
+            "day": day.map(trip_figures),
+            "trips": trips,
+        })
+        .to_string()
+        .into(),
+    ))
 }
 
 #[cfg(test)]
