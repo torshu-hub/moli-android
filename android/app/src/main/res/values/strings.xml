@@ -199,6 +199,15 @@
     <string name="meross_in_house_help">Ajoutées par leur adresse. Retirer : la prise sort de la maison, Moli continue ; son nom et son historique restent pour son retour.</string>
     <string name="meross_in_house_none">Aucune prise Meross ajoutée par son adresse.</string>
     <string name="meross_in_house_no_moli">Moli ne répond pas : démarrez-le pour retirer une prise.</string>
+    <string name="hyundai_region">Région : Europe (le compte Bluelink européen). Saisissez l’e-mail, le mot de passe et le PIN du compte, une seule fois : Moli les range au coffre et ne les redemande plus.</string>
+    <string name="field_hyundai_username">E-mail du compte Bluelink</string>
+    <string name="example_hyundai_username">vous@example.com</string>
+    <string name="field_hyundai_password">Mot de passe du compte</string>
+    <string name="help_hyundai_password">Rangé dans le coffre chiffré de Moli. Plus de 20 caractères : si Hyundai le refuse, essayez les 20 premiers.</string>
+    <string name="field_hyundai_pin">PIN Bluelink (4 chiffres)</string>
+    <string name="help_hyundai_pin">Celui que l’application demande avant un ordre. Gardé au coffre, jamais redemandé.</string>
+    <string name="field_hyundai_gps">Lire la position GPS de la voiture</string>
+    <string name="help_hyundai_gps">Moli montre où la voiture est garée, avec l’heure du relevé. Éteint : la position n’est jamais demandée à Hyundai.</string>
     <string name="netatmo_title">Connexion à Netatmo</string>
     <string name="netatmo_explained">Comme dans Home Assistant : votre application sur dev.netatmo.com, puis la page de Netatmo où vous acceptez. Saisissez ci-dessus le client_id et le client_secret de l’application (laissez refresh_token vide), déclarez dans l’application l’adresse de retour ci-dessous, puis touchez « Se connecter ». La connexion se renouvelle ensuite seule.</string>
     <string name="netatmo_copy">Copier l’adresse</string>

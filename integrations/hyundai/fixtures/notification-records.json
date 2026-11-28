@@ -1,0 +1,10 @@
+{
+  "retCode": "S",
+  "resCode": "0000",
+  "resMsg": [
+    {"recordId": "00000000-0000-4000-8000-0000000000d1", "result": "success", "resultCode": "0000"},
+    {"recordId": "00000000-0000-4000-8000-0000000000d2", "result": null},
+    {"recordId": "00000000-0000-4000-8000-0000000000d3", "result": "fail", "resultCode": "4006"}
+  ],
+  "msgId": "00000000-0000-4000-8000-0000000000dd"
+}

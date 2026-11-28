@@ -198,6 +198,15 @@
     <string name="meross_in_house_help">Added by their address. Remove: the plug leaves the house, Moli keeps running; its name and history stay for its return.</string>
     <string name="meross_in_house_none">No Meross plug added by its address.</string>
     <string name="meross_in_house_no_moli">Moli does not answer: start it to remove a plug.</string>
+    <string name="hyundai_region">Region: Europe (the European Bluelink account). Type the account’s e-mail, password and PIN once: Moli keeps them in the vault and never asks again.</string>
+    <string name="field_hyundai_username">Bluelink account e-mail</string>
+    <string name="example_hyundai_username">you@example.com</string>
+    <string name="field_hyundai_password">Account password</string>
+    <string name="help_hyundai_password">Kept in Moli’s encrypted vault. Over 20 characters: if Hyundai refuses it, try the first 20.</string>
+    <string name="field_hyundai_pin">Bluelink PIN (4 digits)</string>
+    <string name="help_hyundai_pin">The one the app asks before an order. Kept in the vault, never asked again.</string>
+    <string name="field_hyundai_gps">Read the car’s GPS position</string>
+    <string name="help_hyundai_gps">Moli shows where the car is parked, with the time of the reading. Off: the position is never asked of Hyundai.</string>
     <string name="netatmo_title">Connect to Netatmo</string>
     <string name="netatmo_explained">As in Home Assistant: your application on dev.netatmo.com, then Netatmo\u2019s page where you accept. Type the application\u2019s client_id and client_secret above (leave refresh_token empty), declare the return address below in the application, then tap \u201cConnect\u201d. The connection then renews itself.</string>
     <string name="netatmo_copy">Copy the address</string>

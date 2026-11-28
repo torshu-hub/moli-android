@@ -2159,6 +2159,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "moli-hyundai"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "http",
+ "http-body-util",
+ "jiff",
+ "moli-core",
+ "moli-i18n",
+ "moli-net",
+ "moli-runtime",
+ "num-bigint 0.5.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "moli-i18n"
 version = "0.1.0"
 dependencies = [
@@ -2425,6 +2446,7 @@ dependencies = [
  "moli-homeassistant",
  "moli-host",
  "moli-hue",
+ "moli-hyundai",
  "moli-i18n",
  "moli-igd",
  "moli-ipp",

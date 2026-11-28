@@ -498,6 +498,24 @@ public final class IntegrationsActivity extends Activity {
         return id == 0 ? name : getString(id);
     }
 
+    /** A package's own word for a field (`field_<package>_<name>`), else the common one. */
+    String label(String pkg, String name) {
+        int id = getResources().getIdentifier(("field_" + pkg + "_" + name).replaceAll("[^A-Za-z0-9_]", "_"), "string", getPackageName());
+        return id == 0 ? label(name) : getString(id);
+    }
+
+    /** A package's own example for a field, else the common one. */
+    String example(String pkg, String name) {
+        int id = getResources().getIdentifier(("example_" + pkg + "_" + name).replaceAll("[^A-Za-z0-9_]", "_"), "string", getPackageName());
+        return id == 0 ? example(name) : getString(id);
+    }
+
+    /** A package's help under a field (`help_<package>_<name>`), or null. */
+    String help(String pkg, String name) {
+        int id = getResources().getIdentifier(("help_" + pkg + "_" + name).replaceAll("[^A-Za-z0-9_]", "_"), "string", getPackageName());
+        return id == 0 ? null : getString(id);
+    }
+
     /** An example for a field, when the name says what it holds. */
     String example(String name) {
         int id = getResources().getIdentifier("example_" + name.replaceAll("[^a-z0-9_]", "_"), "string", getPackageName());
@@ -552,6 +570,8 @@ public final class IntegrationsActivity extends Activity {
         final String previous;
         final JSONObject block;
         final Map<String, EditText> fields = new LinkedHashMap<>(), vars = new LinkedHashMap<>(), secrets = new LinkedHashMap<>();
+        /** Options that are a yes or a no (Hyundai's position): a switch, not a text. */
+        final Map<String, Switch> toggles = new LinkedHashMap<>();
         EditText id, extra, otherName, otherValue;
         Switch enabled;
         final List<View> controls = new ArrayList<>();
@@ -606,9 +626,17 @@ public final class IntegrationsActivity extends Activity {
 
             JSONObject shownVars = block == null ? new JSONObject() : block.optJSONObject("vars");
             JSONObject shownFields = block == null ? new JSONObject() : block.optJSONObject("fields");
+            if ("hyundai".equals(pkg.optString("id")))
+                panel.addView(s.text(s.getString(R.string.hyundai_region), 15, INK, false), s.matchWrap(0, s.dp(12), 0, 0));
             for (String name : names("vars")) vars.put(name, input(panel, name, shownVars.optString(name, ""), false));
-            for (String name : names("options")) fields.put(name, input(panel, name, shownFields.optString(name, ""), false));
-            for (String name : names("secrets")) secrets.put(name, input(panel, name, "", true));
+            // Hyundai: the account first, then the GPS switch under it.
+            boolean accountFirst = "hyundai".equals(pkg.optString("id"));
+            if (accountFirst) for (String name : names("secrets")) secrets.put(name, input(panel, name, "", true));
+            for (String name : names("options")) {
+                if (isToggle(name)) toggles.put(name, toggle(panel, name, block == null || "true".equals(shownFields.optString(name, "false"))));
+                else fields.put(name, input(panel, name, shownFields.optString(name, ""), false));
+            }
+            if (!accountFirst) for (String name : names("secrets")) secrets.put(name, input(panel, name, "", true));
 
             enabled = new Switch(s);
             enabled.setText(R.string.setup_enabled);
@@ -1261,10 +1289,13 @@ public final class IntegrationsActivity extends Activity {
         private EditText input(LinearLayout panel, String name, String value, boolean secret) {
             int type = secret ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                     : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-            EditText e = screen.field(screen.example(name), type);
+            if ("pin".equals(name)) type = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+            String pkgId = pkg.optString("id");
+            EditText e = screen.field(screen.example(pkgId, name), type);
             e.setText(value);
-            String help = secret ? screen.getString(R.string.setup_secret_help) : null;
-            labelled(panel, screen.label(name), help, e);
+            String own = screen.help(pkgId, name);
+            String help = own != null ? own : secret ? screen.getString(R.string.setup_secret_help) : null;
+            labelled(panel, screen.label(pkgId, name), help, e);
             return e;
         }
 
@@ -1304,7 +1335,7 @@ public final class IntegrationsActivity extends Activity {
                         .put("id", instance)
                         .put("integration", pkg.optString("id"))
                         .put("enabled", enabled.isChecked())
-                        .put("fields", values(fields))
+                        .put("fields", values(fields, toggles))
                         .put("vars", values(vars))
                         .put("extra", extra.getText().toString());
                 if (previous != null) change.put("previous", previous);
@@ -1374,13 +1405,37 @@ public final class IntegrationsActivity extends Activity {
         private void remove() {
             IntegrationsActivity s = screen;
             JSONArray names = new JSONArray(names("secrets"));
+            // The session the Hyundai driver keeps goes with the account.
+            if ("hyundai".equals(pkg.optString("id"))) names.put("session");
             s.apply(null, () -> Setup.remove(s, previous, names));
         }
 
         private static JSONObject values(Map<String, EditText> inputs) throws org.json.JSONException {
+            return values(inputs, java.util.Collections.emptyMap());
+        }
+
+        private static JSONObject values(Map<String, EditText> inputs, Map<String, Switch> switches) throws org.json.JSONException {
             JSONObject out = new JSONObject();
             for (Map.Entry<String, EditText> e : inputs.entrySet()) out.put(e.getKey(), e.getValue().getText().toString());
+            for (Map.Entry<String, Switch> e : switches.entrySet()) out.put(e.getKey(), e.getValue().isChecked() ? "true" : "false");
             return out;
+        }
+
+        /** An option that is a yes or a no. */
+        private boolean isToggle(String name) {
+            return "hyundai".equals(pkg.optString("id")) && "gps".equals(name);
+        }
+
+        private Switch toggle(LinearLayout panel, String name, boolean on) {
+            Switch sw = new Switch(screen);
+            sw.setText(screen.label(pkg.optString("id"), name));
+            sw.setTextSize(15);
+            sw.setChecked(on);
+            panel.addView(sw, screen.matchWrap(0, screen.dp(14), 0, 0));
+            String help = screen.help(pkg.optString("id"), name);
+            if (help != null) panel.addView(screen.text(help, 12, MUTED, false), screen.matchWrap(0, screen.dp(3), 0, 0));
+            controls.add(sw);
+            return sw;
         }
 
         /** The official guide of the package, under the form. */

@@ -21,3 +21,16 @@ options = ["gps"]
 [origin]
 reused = "aucun code repris : points d'accès, en-têtes et noms de champs de l'API Hyundai Bluelink Europe recoupés avec la bibliothèque hyundai_kia_connect_api 5.4.4 et l'intégration kia_uvo de Home Assistant (lues, non copiées, licence MIT) ; réponses reconstituées puis anonymisées"
 author = "agent"
+
+# Replayed by the crate's tests (crates/moli-hyundai/src/tests.rs).
+[[fixture]]
+file = "fixtures/vehicles.json"
+
+[[fixture]]
+file = "fixtures/carstatus-latest-ev.json"
+
+[[fixture]]
+file = "fixtures/location-park.json"
+
+[[fixture]]
+file = "fixtures/notification-records.json"

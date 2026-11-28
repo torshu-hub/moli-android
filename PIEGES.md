@@ -10,8 +10,9 @@
 - Un champ ajouté à une structure publique d'un crate officiel casse les tests d'autres crates qui la construisent champ par champ (`moli_energy::Summary` dans `moli-assistant`). → `cargo check --workspace --all-targets` avant de pousser (moins d'une minute avec le cache).
 - Clippy pédant refuse un sigle sans backticks dans la doc (`UPnP`, `SSDP`…). → Les écrire entre backticks.
 - Pas de SDK Android dans le conteneur : le Java ne se compile pas par Gradle en local. → Contrôle en quelques secondes : `javac` contre `org/robolectric/android-all/14-robolectric-10818077` (Maven Central, API 34 complète) avec un `R.java` généré depuis `res/` (string, plurals, drawable, xml) ; le job `apk` reste la preuve.
-- Le conteneur ne joint pas `dev.netatmo.com` ni `api.netatmo.com` (403 du proxy). → Lire l'API par pyatmo et l'intégration Home Assistant (`raw.githubusercontent.com/jabesq-org/pyatmo`, `…/home-assistant/core/dev/homeassistant/components/netatmo`).
+- Le conteneur ne joint pas `dev.netatmo.com` ni `api.netatmo.com`, ni les serveurs Hyundai (`idpconnect-eu`, `prd.eu-ccapi`, `cci-api-eu`) (403 du proxy). Hyundai : lire `github.com/Hyundai-Kia-Connect/hyundai_kia_connect_api` (clone direct possible). → Lire l'API par pyatmo et l'intégration Home Assistant (`raw.githubusercontent.com/jabesq-org/pyatmo`, `…/home-assistant/core/dev/homeassistant/components/netatmo`).
 - Un Cargo.lock qui n'a pas le nouveau crate : `--locked` échoue. → `cargo metadata` après avoir ajouté un crate ou une dépendance (`--offline` échoue si le registre n'est pas encore en cache), et committer le Cargo.lock.
+- `moli-os catalogue check` dont la sortie passe par `head` finit en code 101 (le tube coupé fait paniquer l'écriture) : ce n'est pas un refus du catalogue. → Lire la dernière ligne (`✓ catalogue …`) sans couper la sortie.
 - `leak-check.sh` refuse toute adresse MAC sauf `aa:bb:cc:dd:ee:NN` (même dans une fixture). → Les anonymiser ainsi.
 
 ## Git, GitHub, APK

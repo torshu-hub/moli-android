@@ -1,0 +1,76 @@
+{
+  "retCode": "S",
+  "resCode": "0000",
+  "resMsg": {
+    "state": {
+      "Vehicle": {
+        "Offset": 1,
+        "Date": "20261128130500",
+        "DrivingReady": false,
+        "Drivetrain": {
+          "Odometer": 41250,
+          "FuelSystem": {"DTE": {"Total": 312, "Unit": 1}, "FuelLevel": 0, "LowFuelWarning": false}
+        },
+        "Electronics": {
+          "Battery": {"Level": 86, "SensorReliability": 0, "Auxiliary": {"FailWarning": false}},
+          "FOB": {"LowBattery": false}
+        },
+        "Cabin": {
+          "HVAC": {
+            "Row1": {"Driver": {"Temperature": {"Value": "OFF", "Unit": 0}, "Blower": {"SpeedLevel": 0}}},
+            "OutsideTemperature": {"Value": 6.5, "Unit": 0}
+          },
+          "SteeringWheel": {"Heat": {"State": 0}},
+          "Seat": {
+            "Row1": {"Driver": {"Climate": {"State": 0}}, "Passenger": {"Climate": {"State": 6}}},
+            "Row2": {"Left": {"Climate": {"State": 0}}, "Right": {"Climate": {"State": 0}}}
+          },
+          "Door": {
+            "Row1": {"Driver": {"Open": false, "Lock": false}, "Passenger": {"Open": false, "Lock": false}},
+            "Row2": {"Left": {"Open": false, "Lock": false}, "Right": {"Open": true, "Lock": false}}
+          },
+          "Window": {
+            "Row1": {"Driver": {"Open": 0, "OpenLevel": 0}, "Passenger": {"Open": 0, "OpenLevel": 0}},
+            "Row2": {"Left": {"Open": 0, "OpenLevel": 0}, "Right": {"Open": 0, "OpenLevel": 0}}
+          }
+        },
+        "Body": {
+          "Hood": {"Open": false},
+          "Trunk": {"Open": false},
+          "Sunroof": {"Glass": {"Open": 2}},
+          "Windshield": {
+            "Front": {"Defog": {"State": 0}, "WasherFluid": {"LevelLow": true}},
+            "Rear": {"Defog": {"State": 0}}
+          }
+        },
+        "Chassis": {
+          "Axle": {
+            "Tire": {"PressureLow": false, "PressureUnit": 2},
+            "Row1": {"Left": {"Tire": {"PressureLow": false, "Pressure": 27}}, "Right": {"Tire": {"PressureLow": false, "Pressure": 27}}},
+            "Row2": {"Left": {"Tire": {"PressureLow": false, "Pressure": 28}}, "Right": {"Tire": {"PressureLow": false, "Pressure": 28}}}
+          },
+          "Brake": {"Fluid": {"Warning": false}}
+        },
+        "Green": {
+          "BatteryManagement": {
+            "BatteryRemain": {"Ratio": 72.5, "Value": 167400},
+            "SoH": {"Ratio": 98}
+          },
+          "ChargingInformation": {
+            "Charging": {"State": 1, "RemainTime": 95},
+            "ConnectorFastening": {"State": 1},
+            "TargetSoC": {"Standard": 80, "Quick": 90},
+            "ElectricCurrentLevel": {"State": 1}
+          },
+          "ChargingDoor": {"State": 1},
+          "Electric": {"SmartGrid": {"RealTimePower": 7.2}}
+        },
+        "Location": {
+          "GeoCoord": {"Latitude": 48.85, "Longitude": 2.35},
+          "TimeStamp": {"Year": 2026, "Mon": 11, "Day": 28, "Hour": 14, "Min": 0, "Sec": 0}
+        }
+      }
+    }
+  },
+  "msgId": "00000000-0000-4000-8000-0000000000bb"
+}
