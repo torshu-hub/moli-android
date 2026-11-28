@@ -2000,9 +2000,13 @@ Au démarrage, `[sun]` est vérifié : au moins une façade, des `id` simples et
   `charging_current`, `charge_port_open`, `hazard` (`lights`, `lights_horn`), `valet`. Sur les
   voitures au protocole récent seulement (`ccuCCS2ProtocolSupport`) : `windows` (`open`, `close`,
   `vent`), `v2l_limit` (si la voiture le donne). Lecture seule toutes les 6 heures (électriques et
-  hybrides rechargeables, `drvhistory` et `tripinfo`) : `consumption_30d` (kWh/100 km),
-  `energy_used_total`, `energy_regenerated_total`, `driving_days`, `trips_month`, `trips_today`
-  (texte JSON, lus par la page Voiture). Un ordre est **transmis**
+  hybrides rechargeables, `drvhistory` et `tripinfo`), en texte JSON lu par la page Voiture :
+  `driving_summary` (période 0 de `drivingInfo` : la somme des mois que Hyundai garde, pas toute la
+  vie de la voiture ; période 1 : la moyenne d'un jour roulé), `driving_months`, `driving_days`
+  (distance, énergie et ses parts : moteur, clim, électronique `eDPwrCsp`, entretien de la batterie,
+  récupération), `trips_month`, `trips_today` ; `trips_day` en écriture : la date d'un jour
+  (`AAAA-MM-JJ`), lu aussitôt (un appel), sa réponse revient dans le point. L'heure de fin d'un
+  trajet est estimée (départ + conduite + arrêt) : Hyundai ne la donne pas. Un ordre est **transmis**
   quand Hyundai l'accepte (`msgId`) ; son issue vient de `notifications/{voiture}/records` (toutes les
   10 s, 90 s au plus), puis l'état est relu ; un échec ou une absence de réponse est dit en
   avertissement. Aucune confirmation ajoutée ; la garde officielle retient le déverrouillage demandé
