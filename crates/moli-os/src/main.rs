@@ -1442,6 +1442,7 @@ const KINDS: &[&str] = &[
     "jackery",
     "vicare",
     "netatmo",
+    "hyundai",
     "offpeak",
     "synology",
     "proxmox",
@@ -1729,6 +1730,9 @@ fn build_driver(
         "solcast" => configured_driver(config, moli_solcast::Solcast::new)?,
         "proxmox" => configured_driver(config, moli_proxmox::Proxmox::new)?,
         "netatmo" => Arc::new(moli_netatmo::Netatmo::new(
+            config.options.clone().try_into().with_context(context)?,
+        )),
+        "hyundai" => Arc::new(moli_hyundai::Hyundai::new(
             config.options.clone().try_into().with_context(context)?,
         )),
         "offpeak" => configured_driver(config, moli_offpeak::OffPeak::new)?,

@@ -1,0 +1,20 @@
+{
+  "retCode": "S",
+  "resCode": "0000",
+  "resMsg": {
+    "vehicles": [
+      {
+        "vin": "KMHXXXXXXXXXXXXXX",
+        "vehicleId": "00000000-0000-4000-8000-000000000001",
+        "vehicleName": "IONIQ 5",
+        "type": "EV",
+        "nickname": "",
+        "year": "2022",
+        "master": true,
+        "regDate": "2022-05-01 10:00:00.000",
+        "ccuCCS2ProtocolSupport": 0
+      }
+    ]
+  },
+  "msgId": "00000000-0000-4000-8000-0000000000aa"
+}

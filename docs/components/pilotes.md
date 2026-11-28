@@ -1962,6 +1962,51 @@ Au démarrage, `[sun]` est vérifié : au moins une façade, des `id` simples et
   `integrations/netatmo/fixtures/`), `src/auth.rs` (jeton). Les noms de champs viennent de pyatmo et
   de l'intégration Home Assistant ; non vérifiés sur un vrai compte.
 
+## `hyundai` : voitures Hyundai d'Europe, Bluelink (`crates/moli-hyundai`)
+
+- **Couvre** : un appareil par voiture du compte. Lectures (celles de Home Assistant `kia_uvo`) :
+  batterie haute tension, santé de la batterie, batterie 12 V et son alerte, autonomie (et ses parts
+  électrique et carburant d'une hybride rechargeable), carburant et réserve, kilométrage, « prête à
+  rouler », recharge (en charge, branchée, puissance en W, fin dans, limites prise et rapide, intensité,
+  trappe, limite V2L), verrou (sens `lock`), portes, vitres, coffre, capot, toit ouvrant, pneus
+  (pression en bar et alerte), clim, dégivrage, lunette, volant et sièges, température extérieure,
+  alertes (lave-glace, liquide de frein, pile de clé) réunies dans `alert` (sens `alert`) et `detail`,
+  `updated` (heure du dernier relevé de la voiture), et avec `gps = true` : `latitude`, `longitude`,
+  `location_updated`. Chaque valeur porte l'âge du relevé de la voiture (`set_state_at`). Un champ que
+  la voiture ne donne pas n'a pas de point ; une valeur sentinelle de Hyundai (255, 4095, 12 V
+  « non fiable ») est inconnue, jamais une valeur.
+- **Protocole** : le cloud Hyundai Europe, comme `hyundai_kia_connect_api` 5.4.4 (25 nov. 2026, région
+  « Europe ») : appareil enregistré (`notifications/register`, en-tête `Stamp`), connexion `OneApp`
+  (page d'autorisation, mot de passe chiffré RSA, code), jetons de l'appli (CCI) signés
+  `X-Fingerprint` (HMAC exigé depuis le 14 oct. 2026), puis jeton de l'API véhicule (CCS, une heure),
+  renouvelé avant sa fin sans mot de passe. Les constantes de l'appli (identifiants, clé du `Stamp`,
+  morceaux de la signature) changent avec ses versions : la connexion casse alors jusqu'à leur mise à
+  jour, comme dans Home Assistant. État en cache toutes les 30 minutes (`ccs2/carstatus/latest`, ne
+  réveille pas la voiture) et position garée (`location/park`) avec `gps`. Réveil (`ccs2/carstatus`
+  ou `status` sur les voitures plus anciennes, à part de la boucle, relecture 25 s après) : sur
+  `refresh`, et seul une fois par jour au plus quand le dernier relevé a plus d'un jour, hors 22 h – 7 h
+  (défauts de Home Assistant). « Trop d'appels » (`5091`) : relevés en pause 2 heures. Hyundai tolère
+  environ 200 appels par jour (chiffre de la communauté) ; le pilote en fait environ 100.
+- **Configuration** : `gps` (`false` par défaut ; la fiche Android le propose allumé).
+- **Secrets** : `username` (e-mail), `password`, `pin` ; `session` (les jetons de l'appli, rangés par
+  le pilote, oubliés avec l'intégration). Sans `pin`, les ordres qui le demandent sont refusés.
+- **Commandes** : `locked`, `climate` (avec les réglages `climate_*` du prochain démarrage :
+  température 14 à 30 °C, durée 1 à 30 min, dégivrage, lunette et rétroviseurs, volant, quatre sièges,
+  gardés par Moli dans `private_state`), `charging`, `charge_limit_ac` / `charge_limit_dc` (50 à 100 %),
+  `refresh` (réveiller et relire). Sur les voitures au protocole récent (`ccuCCS2ProtocolSupport`) :
+  `charging_current`, `charge_port_open`, `v2l_limit` (si la voiture le donne), `hazard`
+  (`lights`, `lights_horn`), `windows` (`open`, `close`, `vent`), `valet`. Un ordre est **transmis**
+  quand Hyundai l'accepte (`msgId`) ; son issue vient de `notifications/{voiture}/records` (toutes les
+  10 s, 90 s au plus), puis l'état est relu ; un échec ou une absence de réponse est dit en
+  avertissement. Aucune confirmation ajoutée ; la garde officielle retient le déverrouillage demandé
+  par un agent (sens `lock`).
+- **Pas fait** : trajets et consommation (carnet), programmes de départ et heures creuses de la
+  voiture, destination GPS, images 360°, Kia et Genesis, hors Europe.
+- **Tests** : `src/tests.rs` et `src/model.rs` (fixtures reconstituées et anonymisées de
+  `integrations/hyundai/fixtures/`), `src/auth.rs` (signature contre le vecteur réel de Hyundai publié
+  par la bibliothèque, `Stamp`, chiffrement RSA). Jamais essayé sur un vrai compte au moment de
+  l'écriture.
+
 ## `synology` : NAS Synology, DSM (`crates/moli-synology`)
 
 - **Couvre** : l'état d'un NAS (température, processeur, mémoire, durée d'allumage), un appareil par

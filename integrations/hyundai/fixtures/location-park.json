@@ -1,0 +1,8 @@
+{
+  "retCode": "S",
+  "resCode": "0000",
+  "resMsg": {
+    "gpsDetail": {"coord": {"lat": 48.86, "lon": 2.34, "alt": 35, "type": 0}, "head": 120, "speed": {"value": 0, "unit": 0}, "accuracy": {"hdop": 0, "pdop": 0}, "time": "20261128140300"}
+  },
+  "msgId": "00000000-0000-4000-8000-0000000000cc"
+}
