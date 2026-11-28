@@ -367,9 +367,24 @@ async fn a_valve_turned_by_hand_is_left_as_it_is_for_a_while() {
     else {
         panic!("an end expected");
     };
+    // 2 h, or midnight if it comes sooner: the room has no schedule, so
+    // its next change is midnight (UTC, this house's zone here), counted to
+    // the minute (the end may pass midnight by a few seconds).
     let end: jiff::Timestamp = end.parse().unwrap();
-    let left = end.duration_since(jiff::Timestamp::now()).as_secs();
-    assert!((7100..=7200).contains(&left), "{left} s left");
+    let now = jiff::Timestamp::now();
+    let left = end.duration_since(now).as_secs();
+    let to_midnight = now
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .tomorrow()
+        .and_then(|day| day.start_of_day())
+        .map_or(i64::MAX, |midnight| {
+            midnight.timestamp().duration_since(now).as_secs()
+        });
+    let expected = to_midnight.min(7200);
+    assert!(
+        (expected - 100..=expected + 60).contains(&left),
+        "{left} s left, {expected} s expected"
+    );
 
     // « Resume the schedule »: the room's setpoint again.
     order("valve_override", Value::from("none")).await;
