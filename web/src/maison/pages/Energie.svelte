@@ -429,7 +429,7 @@
           <ul class="bars">
             {#each draws as d (d.id)}
               <li class:rest={d.rest}>
-                <span class="name">{d.name}{#if d.estimated} <small class="muted" title={t('energie.estime_ampoules')}>{t('energie.estime')}</small>{/if}{#if d.breaker} <small class="muted" title={t('energie.disjoncteur_somme')}>{t('energie.disjoncteur')}</small>{/if}</span>
+                <span class="name">{d.name}{#if d.estimated} <small class="muted" title={t('energie.estime_ampoules')}>{t('energie.estime')}</small>{/if}{#if d.breaker}{' '}<small class="muted" title={t('energie.disjoncteur_somme')}>{t('energie.disjoncteur')}</small>{/if}</span>
                 <span class="track"><i style="width:{(d.w / drawMax) * 100}%"></i></span>
                 <b class="num">{watts(d.w)}</b>
               </li>
