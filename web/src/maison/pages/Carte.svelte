@@ -5,6 +5,8 @@
   import { hub } from '../lib/home.svelte.js';
   import { t, locale } from '../../lib/i18n.svelte.js';
   import { people, loadPeople, saveZones, whereabouts, colorOf } from '../lib/people.svelte.js';
+  import { carsOf } from '../lib/car.js';
+  import { icon } from '../lib/icons.js';
   import Icon from '../ui/Icon.svelte';
 
   /** Where everyone is (their phones), and the zones automations can use
@@ -61,11 +63,19 @@
       .filter(({ at }) => at.latitude != null && at.longitude != null),
   );
 
+  // The cars, where they were last parked (their driver's GPS switch on).
+  const parked = $derived(
+    carsOf(hub.devices, hub.drivers)
+      .map((car) => ({ car, lat: car.state?.latitude?.value, lon: car.state?.longitude?.value, ts: car.state?.latitude?.ts }))
+      .filter(({ lat, lon }) => Number.isFinite(lat) && Number.isFinite(lon)),
+  );
+
   $effect(() => {
     if (!layer) return;
     // Depend on the live state and the zones.
     const zones = people.zones;
     const marks = located;
+    const cars = parked;
     const editing = draft;
     void hub.devices;
     layer.clearLayers();
@@ -92,7 +102,23 @@
       name.textContent = person.name;
       L.marker([at.latitude, at.longitude], { icon }).bindTooltip(name).addTo(layer);
     }
-    points = [...marks.map(({ at }) => [at.latitude, at.longitude]), ...zones.map((z) => [z.latitude, z.longitude])];
+    for (const { car, lat, lon, ts } of cars) {
+      const pin = L.divIcon({
+        className: 'car-pin',
+        html: `<span><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="${icon('car')}"/></svg></span>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18],
+      });
+      // A name is text, never HTML.
+      const label = document.createElement('span');
+      label.textContent = ts ? `${car.native_name} · ${t('personnes.carte_page.voiture_garee', { heure: new Date(ts).toLocaleString(locale(), { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) })}` : car.native_name;
+      L.marker([lat, lon], { icon: pin }).bindTooltip(label).on('click', () => (location.hash = '#/voiture')).addTo(layer);
+    }
+    points = [
+      ...marks.map(({ at }) => [at.latitude, at.longitude]),
+      ...cars.map(({ lat, lon }) => [lat, lon]),
+      ...zones.map((z) => [z.latitude, z.longitude]),
+    ];
     if (!touched) frame();
   });
 
@@ -383,6 +409,19 @@
     color: #fff;
     font: 750 15px/1 'Figtree Variable', sans-serif;
     box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+  }
+
+  :global(.car-pin span) {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 3px solid #fff;
+    border-radius: 10px;
+    background: #1d2a44;
+    color: #fff;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+    cursor: pointer;
   }
 
   :global(.zone-label span) {

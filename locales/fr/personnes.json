@@ -66,5 +66,6 @@
   "personnes.carte_page.rayon": "Rayon : {m} m",
   "personnes.carte_page.retirer_confirmer": "Retirer la zone {name} ? Les automatismes qui l'attendent ne se déclencheront plus.",
   "personnes.carte_page.automatismes": "Dans un automatisme : « Quand la zone de quelqu'un devient Travail », ou « Quand tout le monde est parti ».",
-  "personnes.carte.connexion": "Se connecter"
+  "personnes.carte.connexion": "Se connecter",
+  "personnes.carte_page.voiture_garee": "garée, relevé {heure}"
 }

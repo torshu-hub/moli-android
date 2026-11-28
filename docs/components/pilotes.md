@@ -1993,15 +1993,22 @@ Au démarrage, `[sun]` est vérifié : au moins une façade, des `id` simples et
 - **Commandes** : `locked`, `climate` (avec les réglages `climate_*` du prochain démarrage :
   température 14 à 30 °C, durée 1 à 30 min, dégivrage, lunette et rétroviseurs, volant, quatre sièges,
   gardés par Moli dans `private_state`), `charging`, `charge_limit_ac` / `charge_limit_dc` (50 à 100 %),
-  `refresh` (réveiller et relire). Sur les voitures au protocole récent (`ccuCCS2ProtocolSupport`) :
-  `charging_current`, `charge_port_open`, `v2l_limit` (si la voiture le donne), `hazard`
-  (`lights`, `lights_horn`), `windows` (`open`, `close`, `vent`), `valet`. Un ordre est **transmis**
+  `refresh` (réveiller et relire), `climate_max` (30 °C, dégivrage, lunette et rétroviseurs, volant
+  fort, durée et sièges réglés), `schedule` (texte JSON : deux départs, heures creuses, recharge
+  programmée ; lu dans `Green.Reservation`, envoyé en entier sur `ccs2/reservation/chargehvac`), et
+  à l'essai sur toutes les voitures (l'appli Hyundai les propose aussi sur l'ancien protocole) :
+  `charging_current`, `charge_port_open`, `hazard` (`lights`, `lights_horn`), `valet`. Sur les
+  voitures au protocole récent seulement (`ccuCCS2ProtocolSupport`) : `windows` (`open`, `close`,
+  `vent`), `v2l_limit` (si la voiture le donne). Lecture seule toutes les 6 heures (électriques et
+  hybrides rechargeables, `drvhistory` et `tripinfo`) : `consumption_30d` (kWh/100 km),
+  `energy_used_total`, `energy_regenerated_total`, `driving_days`, `trips_month`, `trips_today`
+  (texte JSON, lus par la page Voiture). Un ordre est **transmis**
   quand Hyundai l'accepte (`msgId`) ; son issue vient de `notifications/{voiture}/records` (toutes les
   10 s, 90 s au plus), puis l'état est relu ; un échec ou une absence de réponse est dit en
   avertissement. Aucune confirmation ajoutée ; la garde officielle retient le déverrouillage demandé
   par un agent (sens `lock`).
-- **Pas fait** : trajets et consommation (carnet), programmes de départ et heures creuses de la
-  voiture, destination GPS, images 360°, Kia et Genesis, hors Europe.
+- **Pas fait** : carnet et historique long, écriture des départs des électriques récentes « EV5 »
+  (EV6, EV9 : deux autres adresses), destination GPS, images 360°, Kia et Genesis, hors Europe.
 - **Tests** : `src/tests.rs` et `src/model.rs` (fixtures reconstituées et anonymisées de
   `integrations/hyundai/fixtures/`), `src/auth.rs` (signature contre le vecteur réel de Hyundai publié
   par la bibliothèque, `Stamp`, chiffrement RSA). Jamais essayé sur un vrai compte au moment de
