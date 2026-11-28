@@ -14,3 +14,9 @@ test('a phone driver or someone located brings the map back', () => {
   assert.equal(mapUseful([{ kind: 'phones' }], {}), true);
   assert.equal(mapUseful([], { 'personnes:a': person('a', 48.85) }), true);
 });
+
+test('a car that says where it is parked brings the map too', () => {
+  const car = { id: 'hyundai:car_1', instance: 'hyundai', state: { latitude: { value: 48.85 } } };
+  assert.equal(mapUseful([{ instance: 'hyundai', kind: 'hyundai' }], { c: car }), true);
+  assert.equal(mapUseful([{ instance: 'hyundai', kind: 'hyundai' }], { c: { ...car, state: {} } }), false);
+});

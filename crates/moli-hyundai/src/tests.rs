@@ -112,17 +112,17 @@ fn a_car_offers_what_it_reports_and_the_orders_its_protocol_takes() {
         "climate_seat_front_left",
         "alert",
         "updated",
+        // What Hyundai's app offers an older car too: tried.
+        "hazard",
+        "valet",
+        "charging_current",
+        "charge_port_open",
+        "climate_max",
+        "schedule",
     ] {
         assert!(k.contains(key), "{key}");
     }
-    for key in [
-        "hazard",
-        "windows",
-        "valet",
-        "charging_current",
-        "latitude",
-        "fuel_level",
-    ] {
+    for key in ["windows", "latitude", "fuel_level", "trips_today"] {
         assert!(!k.contains(key), "{key} is not for this car");
     }
     let lock = older.iter().find(|p| &*p.key == "locked").unwrap();
@@ -313,6 +313,7 @@ fn every_point_has_its_words_in_both_languages() {
             .into_iter()
             .map(|(k, _)| k),
     )
+    .chain(DRIVING_POINTS)
     .collect();
     for language in ["fr", "en"] {
         assert!(moli_i18n::set_language(language));
@@ -325,4 +326,140 @@ fn every_point_has_its_words_in_both_languages() {
             );
         }
     }
+}
+
+#[test]
+fn the_older_cars_try_the_apps_orders_with_the_pin() {
+    let s = Settings::default();
+    let hazard = call_of(&Order::Hazard { horn: false }, &ioniq(0), &s, "dev").unwrap();
+    assert!(hazard.path.ends_with("/ccs2/control/light") && hazard.control);
+    assert_eq!(hazard.ccs2, 0, "the car's own protocol is declared");
+    let valet = call_of(&Order::Valet(true), &ioniq(0), &s, "dev").unwrap();
+    assert_eq!(valet.body.unwrap(), json!({"action": "activate"}));
+    let port = call_of(&Order::Port(true), &ioniq(0), &s, "dev").unwrap();
+    assert!(port.path.ends_with("/control/portdoor") && port.control);
+}
+
+#[test]
+fn climate_at_max_is_the_warmest_with_every_heater() {
+    let mut s = Settings::default();
+    s.set("climate_minutes", &Value::Int(12));
+    s.set("climate_seat_front_left", &Value::Text("heat_high".into()));
+    let body = call_of(&Order::ClimateMax, &ioniq(0), &s, "dev")
+        .unwrap()
+        .body
+        .unwrap();
+    assert_eq!(body["tempCode"], "20H", "30 °C");
+    assert_eq!(body["options"]["defrost"], true);
+    assert_eq!(body["options"]["heating1"], 1);
+    assert_eq!(body["options"]["wheelHeating"], 2);
+    assert_eq!(body["options"]["igniOnDuration"], 12);
+    assert_eq!(body["options"]["seatHeaterVentCMD"]["drvSeatOptCmd"], 8);
+    assert_eq!(
+        plan("climate_max", &Value::Text("start".into()), |_| None),
+        Ok(Order::ClimateMax)
+    );
+}
+
+#[test]
+fn the_departures_are_read_from_the_car_and_sent_whole() {
+    let state = json!({"Green": {"Reservation": {
+        "Departure": {
+            "Schedule1": {"Enable": 1, "Hour": 7, "Min": 30, "Mon": 1, "Tue": 1, "Wed": 0, "Thu": 1, "Fri": 1, "Sat": 0, "Sun": 0,
+                          "Climate": {"Activation": 1, "Temperature": 21.5, "Defrost": 0}},
+            "Schedule2": {"Enable": 0, "Hour": 31, "Min": 70}
+        },
+        "OffPeakTime": {"StartHour": 22, "StartMin": 0, "EndHour": 6, "EndMin": 0, "Mode": 3}
+    }}});
+    let plan = model::Schedule::from_state(&state).unwrap();
+    assert!(plan.charging && plan.offpeak_only);
+    assert_eq!(plan.departures[0].time, "07:30");
+    assert_eq!(plan.departures[0].days, vec![1, 2, 4, 5]);
+    assert!(plan.departures[0].climate);
+    assert_eq!(plan.departures[1].time, "07:00", "31:70 is « not set »");
+    assert!(model::Schedule::from_state(&json!({})).is_none());
+
+    // What the page sends back, checked, then Hyundai's body.
+    let sent = model::Schedule::parse(&plan.text()).unwrap();
+    assert_eq!(sent, plan);
+    let body = sent.payload();
+    assert_eq!(
+        body["reservChargeInfo1"]["reservInfo"]["time"],
+        json!({"time": "0730", "timeSection": 0})
+    );
+    assert_eq!(
+        body["reservChargeInfo1"]["reservInfo"]["day"],
+        json!([1, 2, 4, 5])
+    );
+    assert_eq!(
+        body["reservChargeInfo1"]["reservFatcSet"]["airTemp"]["value"],
+        "21.5"
+    );
+    assert_eq!(
+        body["offPeakPowerInfo"]["offPeakPowerTime1"]["starttime"],
+        json!({"time": "1000", "timeSection": 1})
+    );
+    assert_eq!(
+        body["offPeakPowerInfo"]["offPeakPowerTime1"]["endtime"],
+        json!({"time": "0600", "timeSection": 0})
+    );
+    assert_eq!(body["offPeakPowerInfo"]["offPeakPowerFlag"], 2);
+    assert_eq!(body["reservFlag"], 1);
+    let call = call_of(
+        &Order::Schedule(sent),
+        &ioniq(0),
+        &Settings::default(),
+        "dev",
+    )
+    .unwrap();
+    assert!(call.path.ends_with("/ccs2/reservation/chargehvac") && call.control);
+
+    assert!(model::Schedule::parse(r#"{"charging":true}"#).is_err());
+    let mut bad = plan.clone();
+    bad.departures[0].time = "25:00".into();
+    assert!(model::Schedule::parse(&bad.text()).is_err());
+}
+
+#[test]
+fn the_driving_history_and_trips_read_into_values() {
+    let all = json!({"resMsg": {"drivingInfo": [{"totalPwrCsp": 1_234_500, "regenPwr": 210_000, "consumption30d": 165}]}});
+    let days = json!({"resMsg": {"drivingInfoDetail": [
+        {"drivingDate": "20261127", "totalPwrCsp": 5400, "climatePwrCsp": 800, "regenPwr": 1200, "calculativeOdo": 32},
+        {"drivingDate": "20261126", "totalPwrCsp": 3000, "calculativeOdo": 18}
+    ]}});
+    let r: HashMap<_, _> = model::driving(&all, &days).into_iter().collect();
+    assert_eq!(r["energy_used_total"], Value::Float(1234.5));
+    assert_eq!(r["energy_regenerated_total"], Value::Float(210.0));
+    assert_eq!(
+        r["consumption_30d"],
+        Value::Float(16.5),
+        "165 Wh/km is 16.5 kWh/100 km"
+    );
+    let Value::Text(text) = &r["driving_days"] else {
+        panic!()
+    };
+    let rows: Json = serde_json::from_str(text).unwrap();
+    assert_eq!(rows[0]["date"], "2026-11-26", "oldest first");
+    assert_eq!(rows[1]["kwh"], 5.4);
+
+    let month = json!({"resMsg": {"tripDist": 640, "tripDrvTime": 720, "tripIdleTime": 30, "tripAvgSpeed": 48, "tripMaxSpeed": 128,
+        "monthTripDayCnt": 1, "tripDayList": [{"tripDayInMonth": "20261127", "tripCntDay": 2}]}});
+    let Some(Value::Text(text)) = model::trips_month(&month, "202611") else {
+        panic!()
+    };
+    let m: Json = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (m["month"].as_str(), m["km"].as_f64()),
+        (Some("2026-11"), Some(640.0))
+    );
+    let day = json!({"resMsg": {"dayTripList": [{"tripList": [{"tripTime": "081200", "tripDist": 14, "tripDrvTime": 21, "tripAvgSpeed": 40, "tripMaxSpeed": 90}]}]}});
+    let Some(Value::Text(text)) = model::trips_day(&day) else {
+        panic!()
+    };
+    let d: Json = serde_json::from_str(&text).unwrap();
+    assert_eq!(d[0]["time"], "08:12");
+    assert_eq!(
+        model::trips_day(&json!({"resMsg": {"dayTripList": []}})),
+        Some(Value::Text("[]".into()))
+    );
 }

@@ -34,6 +34,7 @@
   import { airzonePresent } from './lib/airzone.js';
   import { printersPresent, camerasUseful, readHidden, toggleHidden, menuTabs } from './lib/tabs.js';
   import { mapUseful } from './lib/map-tab.js';
+  import { carsOf } from './lib/car.js';
   import { isValve } from './lib/capabilities.js';
   import { scheduleSpec } from './lib/schedule.js';
   import { themeList, pickTheme, applyTheme } from './lib/themes.js';
@@ -74,6 +75,7 @@
     { path: 'pac', label: 'commun.nav.pac', icon: 'fire', shown: () => !!home.config?.heatpump?.device },
     { path: 'chauffage', label: 'commun.nav.chauffage', icon: 'fire', shown: () => Object.values(hub.devices).some((d) => deviceKind(d) === 'heating' || (isValve(d) && scheduleSpec(d))) },
     { path: 'impression', label: 'commun.nav.impression', icon: 'printer3d', shown: () => printersPresent(hub.devices) },
+    { path: 'voiture', label: 'commun.nav.voiture', icon: 'car', shown: () => carsOf(hub.devices, hub.drivers).length > 0 },
     { path: 'dehors', label: 'commun.nav.dehors', icon: 'flower-outline' },
     { path: 'automatismes', label: 'commun.nav.automatismes', icon: 'robot' },
     { path: 'infra', label: 'commun.nav.infra', icon: 'server' },
@@ -340,6 +342,9 @@
       <Pac />
     {:else if page === 'impression'}
       <Impression />
+    {:else if page === 'voiture'}
+      <!-- The cars: loaded only when visited. -->
+      {#await import('./pages/Voiture.svelte') then { default: Voiture }}<Voiture />{/await}
     {:else if page === 'dehors'}
       <Dehors />
     {:else if page === 'chauffage'}

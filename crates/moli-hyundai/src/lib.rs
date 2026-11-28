@@ -185,6 +185,13 @@ fn reading(key: &str) -> PointSpec {
             spec(key, plain(), unit("bar"), o, true, false)
         }
         "outside_temperature" => spec(key, plain(), Some(Unit::Celsius), o, true, false),
+        "consumption_30d" => spec(key, plain(), unit("kWh/100 km"), o, true, false),
+        "energy_used_total" | "energy_regenerated_total" => {
+            spec(key, plain(), Some(Unit::KiloWattHour), o, true, false)
+        }
+        "driving_days" | "trips_month" | "trips_today" => {
+            spec(key, Kind::Text, None, o, true, false)
+        }
         "seat_front_left" | "seat_front_right" | "seat_rear_left" | "seat_rear_right" => {
             let mut values = vec!["on"];
             values.extend(model::SEAT_STATES);
@@ -194,6 +201,16 @@ fn reading(key: &str) -> PointSpec {
         _ => spec(key, Kind::Binary, None, o, true, false),
     }
 }
+
+/// What the car's driving history gives (electric cars), read every 6 hours.
+const DRIVING_POINTS: [&str; 6] = [
+    "consumption_30d",
+    "energy_used_total",
+    "energy_regenerated_total",
+    "driving_days",
+    "trips_month",
+    "trips_today",
+];
 
 /// The settings of the next climate start, kept by Moli (`private_state`).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -229,6 +246,19 @@ const SEAT_SETTINGS: [&str; 4] = [
 ];
 
 impl Settings {
+    /// « Clim au maximum »: the warmest the car takes (Home Assistant's
+    /// highest, 30 °C), windscreen, rear window, mirrors and wheel heated;
+    /// the duration and the seats as set.
+    fn at_max(&self) -> Self {
+        Self {
+            temperature: 30.0,
+            defrost: true,
+            heating: true,
+            steering_wheel: "high".into(),
+            ..self.clone()
+        }
+    }
+
     fn values(&self) -> Vec<(&'static str, Value)> {
         let mut out = vec![
             ("climate_temperature", Value::Float(self.temperature)),
@@ -306,6 +336,7 @@ fn setting_points() -> Vec<PointSpec> {
 
 /// The points of a car: the readings it gave at least once, its orders as
 /// its engine and protocol allow, the climate settings, the position.
+#[allow(clippy::too_many_lines)]
 fn car_points(car: &Car, gps: bool, known: &BTreeSet<&'static str>) -> Vec<PointSpec> {
     let mut points: Vec<PointSpec> = Vec::new();
     let mut put = |p: PointSpec| {
@@ -323,23 +354,37 @@ fn car_points(car: &Car, gps: bool, known: &BTreeSet<&'static str>) -> Vec<Point
 
     put(writable(reading("locked")));
     put(writable(reading("climate")));
+    put(write_only("climate_max", &["start"]));
     if plugs {
         put(writable(reading("charging")));
         put(writable(reading("charge_limit_ac")));
         put(writable(reading("charge_limit_dc")));
-        if car.recent() {
-            put(writable(reading("charging_current")));
-            put(writable(reading("charge_port_open")));
-            if known.contains("v2l_limit") {
-                put(writable(reading("v2l_limit")));
+        // Offered by Hyundai's app on the older cars too (an IONIQ 5 of
+        // 2022): tried, Hyundai's refusal is said if the car does not take it.
+        put(writable(reading("charging_current")));
+        put(writable(reading("charge_port_open")));
+        put(spec(
+            "schedule",
+            Kind::Text,
+            None,
+            Semantic::Other,
+            true,
+            true,
+        ));
+        for key in DRIVING_POINTS {
+            if known.contains(key) {
+                put(reading(key));
             }
+        }
+        if car.recent() && known.contains("v2l_limit") {
+            put(writable(reading("v2l_limit")));
         }
     }
     put(write_only("refresh", &["wake"]));
+    put(write_only("hazard", &["lights", "lights_horn"]));
+    put(write_only("valet", &["on", "off"]));
     if car.recent() {
-        put(write_only("hazard", &["lights", "lights_horn"]));
         put(write_only("windows", &["open", "close", "vent"]));
-        put(write_only("valet", &["on", "off"]));
     }
     for key in known {
         put(reading(key));
@@ -453,6 +498,10 @@ pub(crate) enum Order {
     Port(bool),
     V2l(i64),
     Wake,
+    /// The climate at full heat in one touch.
+    ClimateMax,
+    /// The departures and off-peak charging, as the car page sends them.
+    Schedule(model::Schedule),
     Hazard {
         horn: bool,
     },
@@ -495,6 +544,7 @@ pub(crate) fn plan(
 ) -> Result<Order, String> {
     let bad = || moli_i18n::tr!("pilotes.hyundai.valeur_refusee", key = key);
     Ok(match key {
+        "climate_max" => Order::ClimateMax,
         k if k.starts_with("climate_") => Order::Setting(k.to_owned(), value.clone()),
         "locked" => Order::Lock(as_bool(value).ok_or_else(bad)?),
         "climate" => Order::Climate(as_bool(value).ok_or_else(bad)?),
@@ -522,6 +572,10 @@ pub(crate) fn plan(
         "charge_port_open" => Order::Port(as_bool(value).ok_or_else(bad)?),
         "v2l_limit" => Order::V2l(as_int(value).ok_or_else(bad)?),
         "refresh" => Order::Wake,
+        "schedule" => Order::Schedule(
+            model::Schedule::parse(&as_text(value))
+                .map_err(|why| moli_i18n::tr!("pilotes.hyundai.programme_illisible", why = why))?,
+        ),
         "hazard" => Order::Hazard {
             horn: as_text(value) == "lights_horn",
         },
@@ -563,6 +617,15 @@ pub(crate) fn call_of(
     let word = |on: bool, yes: &str, no: &str| if on { yes.to_owned() } else { no.to_owned() };
     Some(match order {
         Order::Setting(..) | Order::Wake => return None,
+        Order::ClimateMax => {
+            return call_of(&Order::Climate(true), car, &settings.at_max(), device_id);
+        }
+        Order::Schedule(schedule) => Call::post(
+            v2("ccs2/reservation/chargehvac"),
+            schedule.payload(),
+            ccs2,
+            true,
+        ),
         Order::Lock(lock) => {
             let action = word(*lock, "close", "open");
             if recent {
@@ -933,6 +996,11 @@ impl State<'_> {
         }
         put("alert", Value::Bool(!warnings.is_empty()));
         put("detail", Value::Text(warnings.join(", ").into()));
+        if t.car.engine.plugs_in()
+            && let Some(plan) = model::Schedule::from_state(state)
+        {
+            put("schedule", Value::Text(plan.text().into()));
+        }
         if let Some(at) = reported {
             put("updated", Value::Text(shown(at).into()));
         }
@@ -948,6 +1016,85 @@ impl State<'_> {
             }
         }
         ctx.set_availability(&t.id, true);
+    }
+
+    /// The driving history and the trips of an electric car (every 6
+    /// hours: four calls). A car that has none keeps no such point.
+    async fn read_driving(&mut self, ctx: &DriverCtx, i: usize) {
+        let car = self.cars[i].car.clone();
+        if !car.engine.plugs_in() {
+            return;
+        }
+        let post = |rest: &str, body: Json| {
+            Call::post(
+                format!("/api/v1/spa/vehicles/{}/{rest}", car.id),
+                body,
+                car.ccs2,
+                false,
+            )
+        };
+        let today = jiff::Zoned::now();
+        let yyyymm = today.strftime("%Y%m").to_string();
+        let yyyymmdd = today.strftime("%Y%m%d").to_string();
+        let mut values: Vec<(&'static str, Value)> = Vec::new();
+        let all_time = self
+            .client
+            .call(ctx, &post("drvhistory", json!({"periodTarget": 1})))
+            .await;
+        let days = self
+            .client
+            .call(ctx, &post("drvhistory", json!({"periodTarget": 0})))
+            .await;
+        match (&all_time, &days) {
+            (Ok(a), Ok(d)) => values.extend(model::driving(a, d)),
+            (Err(e), _) | (_, Err(e)) => {
+                tracing::info!(instance = %ctx.instance(), error = %e, "hyundai: no driving history");
+            }
+        }
+        match self
+            .client
+            .call(
+                ctx,
+                &post(
+                    "tripinfo",
+                    json!({"tripPeriodType": 0, "setTripMonth": yyyymm}),
+                ),
+            )
+            .await
+        {
+            Ok(a) => values.extend(model::trips_month(&a, &yyyymm).map(|v| ("trips_month", v))),
+            Err(e) => {
+                tracing::info!(instance = %ctx.instance(), error = %e, "hyundai: no trips of the month");
+            }
+        }
+        match self
+            .client
+            .call(
+                ctx,
+                &post(
+                    "tripinfo",
+                    json!({"tripPeriodType": 1, "setTripDay": yyyymmdd}),
+                ),
+            )
+            .await
+        {
+            Ok(a) => values.extend(model::trips_day(&a).map(|v| ("trips_today", v))),
+            Err(e) => {
+                tracing::info!(instance = %ctx.instance(), error = %e, "hyundai: no trips of the day");
+            }
+        }
+        let t = &mut self.cars[i];
+        let before = t.known.len();
+        for (key, _) in &values {
+            t.known.insert(key);
+        }
+        if t.known.len() != before {
+            self.publish_device(ctx, i);
+        }
+        let id = self.cars[i].id.clone();
+        for (key, value) in values {
+            ctx.set_state(&id, key, value);
+        }
     }
 
     async fn read_all(&mut self, ctx: &DriverCtx) {
@@ -1227,6 +1374,9 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
         ctx.warn(moli_i18n::tr!("pilotes.hyundai.pin_manquant"));
     }
     state.read_all(ctx).await;
+    for i in 0..state.cars.len() {
+        state.read_driving(ctx, i).await;
+    }
     state.wake_old(ctx).await;
     ctx.ready();
 
@@ -1250,6 +1400,11 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                         state.note(ctx, "vehicle list", &e);
                     }
                     state.read_all(ctx).await;
+                    if polls.is_multiple_of(LIST_EVERY) {
+                        for i in 0..state.cars.len() {
+                            state.read_driving(ctx, i).await;
+                        }
+                    }
                     state.wake_old(ctx).await;
                 }
             }

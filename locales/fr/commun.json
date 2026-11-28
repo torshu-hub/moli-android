@@ -418,5 +418,6 @@
   "commun.volet.reconnexion": "Connexion à Moli…",
   "commun.volet.commandes_de": "Commandes de {label}",
   "commun.nav.chauffage": "Chauffage",
-  "commun.vanne.mode.marche": "Marche"
+  "commun.vanne.mode.marche": "Marche",
+  "commun.nav.voiture": "Voiture"
 }

@@ -579,6 +579,289 @@ pub(crate) fn readings(state: &Json, engine: Engine) -> Vec<(&'static str, Value
         .collect()
 }
 
+// ------------------------------------------------------------ departures
+
+/// One planned departure: the car is charged and, if asked, warmed for it.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Departure {
+    pub(crate) enabled: bool,
+    /// `HH:MM`.
+    pub(crate) time: String,
+    /// 0 = Sunday … 6 = Saturday (Hyundai's order).
+    pub(crate) days: Vec<u8>,
+    pub(crate) climate: bool,
+    pub(crate) temperature: f64,
+    pub(crate) defrost: bool,
+}
+
+/// The car's departures and off-peak charging, as one value (the car page
+/// shows and sends it whole: Hyundai takes it whole).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Schedule {
+    /// Charging follows the plan (`reservFlag`).
+    pub(crate) charging: bool,
+    /// Off-peak hours only, rather than off-peak hours first.
+    pub(crate) offpeak_only: bool,
+    pub(crate) offpeak_start: String,
+    pub(crate) offpeak_end: String,
+    pub(crate) departures: Vec<Departure>,
+}
+
+const DAY_KEYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+fn hour_minute(text: &str) -> Option<(u32, u32)> {
+    let (h, m) = text.trim().split_once(':')?;
+    let (h, m) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+fn clock_of(hour: Option<i64>, minute: Option<i64>) -> Option<String> {
+    let (h, m) = (hour?, minute?);
+    // 31:70 is Hyundai's « not set ».
+    ((0..24).contains(&h) && (0..60).contains(&m)).then(|| format!("{h:02}:{m:02}"))
+}
+
+/// The 12-hour `hhmm` and the half of the day, as Hyundai takes a time.
+fn twelve(text: &str) -> Json {
+    let (h, m) = hour_minute(text).unwrap_or((0, 0));
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+    serde_json::json!({"time": format!("{h12:02}{m:02}"), "timeSection": u8::from(h >= 12)})
+}
+
+impl Schedule {
+    /// What the car page sends, checked.
+    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+        let mut s: Self = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if s.departures.len() != 2 {
+            return Err("two departures expected".into());
+        }
+        for time in [&s.offpeak_start, &s.offpeak_end]
+            .into_iter()
+            .chain(s.departures.iter().map(|d| &d.time))
+        {
+            if hour_minute(time).is_none() {
+                return Err(format!("bad time {time:?}"));
+            }
+        }
+        for d in &mut s.departures {
+            if d.days.iter().any(|day| *day > 6) {
+                return Err("days are 0 (Sunday) to 6".into());
+            }
+            d.days.sort_unstable();
+            d.days.dedup();
+            // Hyundai's range for a departure's warming.
+            d.temperature = ((d.temperature * 2.0).round() / 2.0).clamp(17.0, 27.0);
+        }
+        Ok(s)
+    }
+
+    /// The plan the car keeps, from its state; `None` when it gives none.
+    pub(crate) fn from_state(state: &Json) -> Option<Self> {
+        let reservation = at(state, "Green.Reservation");
+        let first = &reservation["Departure"]["Schedule1"];
+        if !first.is_object() {
+            return None;
+        }
+        let departure = |n: usize| {
+            let sched = &reservation["Departure"][format!("Schedule{n}")];
+            let climate = if sched["Climate"].is_object() {
+                &sched["Climate"]
+            } else if n == 1 {
+                &reservation["Departure"]["Climate"]
+            } else {
+                &Json::Null
+            };
+            let activation = if n == 2 && !sched["Activation"].is_null() {
+                &sched["Activation"]
+            } else {
+                &climate["Activation"]
+            };
+            Departure {
+                enabled: truthy(sched, "Enable").unwrap_or(false),
+                time: clock_of(int(sched, "Hour"), int(sched, "Min"))
+                    .unwrap_or_else(|| "07:00".into()),
+                days: (0u8..7)
+                    .filter(|i| sched[DAY_KEYS[usize::from(*i)]].as_i64() == Some(1))
+                    .collect(),
+                climate: activation.as_i64().is_some_and(|a| a != 0)
+                    || activation.as_bool() == Some(true),
+                temperature: number(climate, "Temperature").unwrap_or(21.0),
+                defrost: truthy(climate, "Defrost").unwrap_or(false),
+            }
+        };
+        let off = &reservation["OffPeakTime"];
+        let mode = int(off, "Mode");
+        Some(Self {
+            charging: matches!(mode, Some(2 | 3)),
+            offpeak_only: mode == Some(3),
+            offpeak_start: clock_of(int(off, "StartHour"), int(off, "StartMin"))
+                .unwrap_or_else(|| "22:00".into()),
+            offpeak_end: clock_of(int(off, "EndHour"), int(off, "EndMin"))
+                .unwrap_or_else(|| "06:00".into()),
+            departures: vec![departure(1), departure(2)],
+        })
+    }
+
+    pub(crate) fn text(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Hyundai's body (`ccs2/reservation/chargehvac`, the library's
+    /// « combined » path, the same for every protocol).
+    pub(crate) fn payload(&self) -> Json {
+        let mut body = serde_json::Map::new();
+        for (i, d) in self.departures.iter().enumerate() {
+            body.insert(
+                format!("reservChargeInfo{}", i + 1),
+                serde_json::json!({
+                    "reservChargeSet": d.enabled,
+                    "reservInfo": {"day": d.days, "time": twelve(&d.time)},
+                    "reservFatcSet": {
+                        "airCtrl": u8::from(d.climate),
+                        "airTemp": {"value": format!("{:.1}", d.temperature), "hvacTempType": 1, "unit": 0},
+                        "heating1": 0,
+                        "defrost": d.defrost,
+                    },
+                }),
+            );
+        }
+        body.insert(
+            "offPeakPowerInfo".into(),
+            serde_json::json!({
+                "offPeakPowerTime1": {"endtime": twelve(&self.offpeak_end), "starttime": twelve(&self.offpeak_start)},
+                // 2: off-peak only, 1: off-peak first (the apps' meaning).
+                "offPeakPowerFlag": if self.offpeak_only { 2 } else { 1 },
+            }),
+        );
+        body.insert(
+            "reservFlag".into(),
+            serde_json::json!(u8::from(self.charging)),
+        );
+        Json::Object(body)
+    }
+}
+
+// ------------------------------------------------------------ driving
+
+fn kwh(node: &Json, key: &str) -> Option<f64> {
+    number(node, key)
+        .filter(|v| *v >= 0.0)
+        .map(|wh| (wh / 100.0).round() / 10.0)
+}
+
+fn compact_day(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() == 8 && t.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("{}-{}-{}", &t[0..4], &t[4..6], &t[6..8]))
+}
+
+/// The driving history (`drvhistory`, all time and the last 30 days): the
+/// energy used and given back, the average of 30 days, each day's figures.
+pub(crate) fn driving(all_time: &Json, days: &Json) -> Vec<(&'static str, Value)> {
+    let mut out = Vec::new();
+    let total = &all_time["resMsg"]["drivingInfo"][0];
+    if total.is_object() {
+        if let Some(v) = kwh(total, "totalPwrCsp") {
+            out.push(("energy_used_total", Value::Float(v)));
+        }
+        if let Some(v) = kwh(total, "regenPwr") {
+            out.push(("energy_regenerated_total", Value::Float(v)));
+        }
+        // Wh/km, said in kWh/100 km.
+        if let Some(v) = number(total, "consumption30d").filter(|v| *v > 0.0) {
+            out.push(("consumption_30d", Value::Float((v * 10.0).round() / 100.0)));
+        }
+    }
+    if let Some(list) = days["resMsg"]["drivingInfoDetail"].as_array() {
+        let mut rows: Vec<Json> = list
+            .iter()
+            .filter_map(|d| {
+                Some(serde_json::json!({
+                    "date": compact_day(d["drivingDate"].as_str()?)?,
+                    "km": number(d, "calculativeOdo"),
+                    "kwh": kwh(d, "totalPwrCsp"),
+                    "climate_kwh": kwh(d, "climatePwrCsp"),
+                    "regen_kwh": kwh(d, "regenPwr"),
+                }))
+            })
+            .collect();
+        rows.sort_by(|a, b| a["date"].as_str().cmp(&b["date"].as_str()));
+        out.push((
+            "driving_days",
+            Value::Text(Json::Array(rows).to_string().into()),
+        ));
+    }
+    out
+}
+
+/// A month of trips (`tripinfo`, `tripPeriodType` 0), `yyyymm` asked.
+pub(crate) fn trips_month(answer: &Json, yyyymm: &str) -> Option<Value> {
+    let m = &answer["resMsg"];
+    if !m.is_object() {
+        return None;
+    }
+    let days: Vec<Json> = m["tripDayList"]
+        .as_array()
+        .map(|l| {
+            l.iter()
+                .filter_map(|d| {
+                    Some(serde_json::json!({
+                        "date": compact_day(d["tripDayInMonth"].as_str()?)?,
+                        "trips": number(d, "tripCntDay"),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let month = if yyyymm.len() == 6 {
+        format!("{}-{}", &yyyymm[..4], &yyyymm[4..])
+    } else {
+        yyyymm.to_owned()
+    };
+    Some(Value::Text(
+        serde_json::json!({
+            "month": month,
+            "km": number(m, "tripDist"),
+            "drive_min": number(m, "tripDrvTime"),
+            "idle_min": number(m, "tripIdleTime"),
+            "avg_kmh": number(m, "tripAvgSpeed"),
+            "max_kmh": number(m, "tripMaxSpeed"),
+            "days": days,
+        })
+        .to_string()
+        .into(),
+    ))
+}
+
+/// A day's trips (`tripinfo`, `tripPeriodType` 1).
+pub(crate) fn trips_day(answer: &Json) -> Option<Value> {
+    let list = answer["resMsg"]["dayTripList"].as_array()?;
+    let trips: Vec<Json> = list
+        .first()
+        .and_then(|d| d["tripList"].as_array())
+        .map(|l| {
+            l.iter()
+                .map(|t| {
+                    let time = t["tripTime"].as_str().unwrap_or("");
+                    let time = if time.len() >= 4 {
+                        format!("{}:{}", &time[..2], &time[2..4])
+                    } else {
+                        String::new()
+                    };
+                    serde_json::json!({
+                        "time": time,
+                        "km": number(t, "tripDist"),
+                        "drive_min": number(t, "tripDrvTime"),
+                        "avg_kmh": number(t, "tripAvgSpeed"),
+                        "max_kmh": number(t, "tripMaxSpeed"),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Value::Text(Json::Array(trips).to_string().into()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
