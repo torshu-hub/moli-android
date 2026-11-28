@@ -1,0 +1,23 @@
+[integration]
+id = "hyundai"
+name = "Hyundai Bluelink (Europe)"
+brands = ["Hyundai"]
+models = ["IONIQ 5", "IONIQ 6", "KONA Electric", "IONIQ Electric", "Tucson", "Santa Fe", "i20", "i30", "Bayon"]
+transport = "https"
+driver = "hyundai"
+crate = "moli-hyundai"
+
+[discovery]
+# Cloud only: the car answers to Hyundai's servers, never on the home network.
+mdns = []
+ssdp = []
+ports = []
+
+[needs]
+secrets = ["username", "password", "pin"]
+vars = []
+options = ["gps"]
+
+[origin]
+reused = "aucun code repris : points d'accès, en-têtes et noms de champs de l'API Hyundai Bluelink Europe recoupés avec la bibliothèque hyundai_kia_connect_api 5.4.4 et l'intégration kia_uvo de Home Assistant (lues, non copiées, licence MIT) ; réponses reconstituées puis anonymisées"
+author = "agent"
