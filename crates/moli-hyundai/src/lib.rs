@@ -388,6 +388,14 @@ fn car_points(car: &Car, gps: bool, known: &BTreeSet<&'static str>) -> Vec<Point
         }
     }
     put(write_only("refresh", &["wake"]));
+    put(spec(
+        "last_order",
+        Kind::Text,
+        None,
+        Semantic::Other,
+        true,
+        false,
+    ));
     put(write_only("hazard", &["lights", "lights_horn"]));
     put(write_only("valet", &["on", "off"]));
     if car.recent() {
@@ -828,6 +836,8 @@ struct Tracked {
     known: BTreeSet<&'static str>,
     reported: Option<jiff::Timestamp>,
     last_wake: Option<Instant>,
+    /// A wake asked by a person: when, for `last_order` once the car read.
+    asked_wake: Option<i64>,
     /// A wake taken: read the state then.
     read_at: Option<Instant>,
 }
@@ -839,6 +849,45 @@ struct Pending {
     msg_id: Option<String>,
     next: Instant,
     tries: u8,
+    /// The order (its point and value) and when it was asked, for `last_order`.
+    key: String,
+    value: Value,
+    since: i64,
+}
+
+fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}
+
+/// Where the car's last order is (`last_order`, JSON): `sending` to
+/// Hyundai, `sent` (the car carries it out), then `done`, `failed`,
+/// `no_answer` or `refused` (by Hyundai, `message` says why). The car page
+/// shows it under its buttons.
+fn order_state(
+    ctx: &DriverCtx,
+    id: &DeviceId,
+    (key, value): (&str, &Value),
+    state: &str,
+    since: i64,
+    message: Option<&str>,
+) {
+    let value = match value {
+        Value::Bool(b) => json!(b),
+        Value::Int(n) => json!(n),
+        Value::Float(f) => json!(f),
+        Value::Text(t) => json!(t.as_ref()),
+        Value::Null => Json::Null,
+    };
+    let text = json!({
+        "key": key,
+        "value": value,
+        "state": state,
+        "since": since,
+        "at": now_ms(),
+        "message": message,
+    })
+    .to_string();
+    ctx.set_state(id, "last_order", Value::Text(text.into()));
 }
 
 /// A long call, made aside so the loop keeps answering.
@@ -922,6 +971,7 @@ impl State<'_> {
                     known: BTreeSet::new(),
                     reported: None,
                     last_wake: None,
+                    asked_wake: None,
                     read_at: None,
                 },
             };
@@ -1179,6 +1229,7 @@ impl State<'_> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     async fn command(&mut self, ctx: &DriverCtx, cmd: CommandRequest) {
         let Some(i) = self.cars.iter().position(|t| t.id == cmd.device.id) else {
             cmd.reply(Err(moli_i18n::tr!("pilotes.hyundai.voiture_inconnue")));
@@ -1230,13 +1281,25 @@ impl State<'_> {
                     }
                 }
             }
-            Order::Wake => match self.wake(ctx, i).await {
-                Ok(()) => cmd.reply(Ok(())),
-                Err(e) => {
-                    cmd.reply(Err(refusal_words(&e)));
-                    self.note(ctx, "wake", &e);
+            Order::Wake => {
+                let since = now_ms();
+                let (key, value) = (cmd.key.to_string(), cmd.value.clone());
+                let asked = (key.as_str(), &value);
+                order_state(ctx, &id, asked, "sending", since, None);
+                match self.wake(ctx, i).await {
+                    Ok(()) => {
+                        order_state(ctx, &id, asked, "sent", since, None);
+                        self.cars[i].asked_wake = Some(since);
+                        cmd.reply(Ok(()));
+                    }
+                    Err(e) => {
+                        let words = refusal_words(&e);
+                        order_state(ctx, &id, asked, "refused", since, Some(&words));
+                        cmd.reply(Err(words));
+                        self.note(ctx, "wake", &e);
+                    }
                 }
-            },
+            }
             order => {
                 let settings = self.settings_of(&car);
                 let device_id = self.client.device_id().to_owned();
@@ -1245,9 +1308,14 @@ impl State<'_> {
                     cmd.reply(Err(why));
                     return;
                 };
+                let since = now_ms();
+                let (key, value) = (cmd.key.to_string(), cmd.value.clone());
+                let asked = (key.as_str(), &value);
+                order_state(ctx, &id, asked, "sending", since, None);
                 match self.client.call(ctx, &call).await {
                     Ok(answer) => {
                         tracing::info!(instance = %ctx.instance(), order = ?order, "hyundai: order sent");
+                        order_state(ctx, &id, asked, "sent", since, None);
                         cmd.reply(Ok(()));
                         ctx.clear_warning();
                         self.pending.push(Pending {
@@ -1255,11 +1323,15 @@ impl State<'_> {
                             msg_id: answer["msgId"].as_str().map(str::to_owned),
                             next: Instant::now() + RECORD_EVERY,
                             tries: 0,
+                            key: key.clone(),
+                            value: value.clone(),
+                            since,
                         });
                     }
                     Err(e) => {
                         let words = refusal_words(&e);
                         tracing::warn!(instance = %ctx.instance(), order = ?order, error = %e, "hyundai: order refused");
+                        order_state(ctx, &id, asked, "refused", since, Some(&words));
                         if e.refusal() == Some(Refusal::Pin) {
                             ctx.warn(words.clone());
                         }
@@ -1304,18 +1376,24 @@ impl State<'_> {
                 None => Some("success".to_owned()),
             };
             p.tries += 1;
+            let id = self.cars[p.car].id.clone();
+            let asked = (p.key.as_str(), &p.value);
             match outcome.as_deref() {
                 None if p.tries < RECORD_TRIES => {
                     p.next = Instant::now() + RECORD_EVERY;
                     self.pending.push(p);
                     continue;
                 }
-                Some("success") => {}
-                Some("fail") => ctx.warn(moli_i18n::tr!(
-                    "pilotes.hyundai.ordre_echoue",
-                    car = car.name
-                )),
+                Some("success") => order_state(ctx, &id, asked, "done", p.since, None),
+                Some("fail") => {
+                    order_state(ctx, &id, asked, "failed", p.since, None);
+                    ctx.warn(moli_i18n::tr!(
+                        "pilotes.hyundai.ordre_echoue",
+                        car = car.name
+                    ));
+                }
                 Some("non-response") | None => {
+                    order_state(ctx, &id, asked, "no_answer", p.since, None);
                     ctx.warn(moli_i18n::tr!(
                         "pilotes.hyundai.ordre_sans_reponse",
                         car = car.name
@@ -1323,6 +1401,7 @@ impl State<'_> {
                 }
                 Some(other) => {
                     tracing::info!(instance = %ctx.instance(), result = other, "hyundai: order record");
+                    order_state(ctx, &id, asked, "done", p.since, None);
                 }
             }
             if let Err(e) = self.read(ctx, p.car).await {
@@ -1472,7 +1551,13 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                 for i in 0..state.cars.len() {
                     if state.cars[i].read_at.is_some_and(|at| at <= now) {
                         state.cars[i].read_at = None;
-                        if let Err(e) = state.read(ctx, i).await {
+                        let read = state.read(ctx, i).await;
+                        if let Some(since) = state.cars[i].asked_wake.take() {
+                            let id = state.cars[i].id.clone();
+                            let done = if read.is_ok() { "done" } else { "failed" };
+                            order_state(ctx, &id, ("refresh", &Value::Text("wake".into())), done, since, None);
+                        }
+                        if let Err(e) = read {
                             state.note(ctx, "reading", &e);
                         }
                     }
@@ -1489,6 +1574,12 @@ async fn run(config: &Config, ctx: &mut DriverCtx) -> anyhow::Result<()> {
                     }
                     Err(why) => {
                         tracing::warn!(instance = %ctx.instance(), error = %why, "hyundai: the car did not wake");
+                        if let Some(t) = state.cars.get_mut(w.car)
+                            && let Some(since) = t.asked_wake.take()
+                        {
+                            let id = t.id.clone();
+                            order_state(ctx, &id, ("refresh", &Value::Text("wake".into())), "failed", since, Some(&why));
+                        }
                         ctx.warn(moli_i18n::tr!("pilotes.hyundai.reveil_echoue", why = why));
                     }
                 }

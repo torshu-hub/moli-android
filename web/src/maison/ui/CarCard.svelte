@@ -1,7 +1,7 @@
 <script>
-  import { home, device, value, since, nameOf, act, num, clock, relative, reachable } from '../lib/home.svelte.js';
+  import { hub, home, device, value, since, nameOf, act, num, clock, relative, reachable } from '../lib/home.svelte.js';
   import { t } from '../../lib/i18n.svelte.js';
-  import { openNow, reportsOpenings, TYRES, chargeEnds } from '../lib/car.js';
+  import { openNow, reportsOpenings, TYRES, chargeEnds, parsed, ORDER_KEYS, orderWord, inFlight, elapsed } from '../lib/car.js';
   import Icon from './Icon.svelte';
   import CarSchedule from './CarSchedule.svelte';
   import CarTrips from './CarTrips.svelte';
@@ -44,6 +44,22 @@
     setting('climate_temperature', Math.min(30, Math.max(14, Math.round((now + delta) * 2) / 2)));
   }
   const LIMITS = [50, 60, 70, 80, 90, 100];
+
+  // The order on its way: one at a time (Hyundai refuses a second one while
+  // the first runs), its progress said under the buttons.
+  const last = $derived(parsed(v('last_order')));
+  const asking = $derived(
+    Object.keys(hub.pending).find((p) => p.startsWith(`${id}/`) && ORDER_KEYS.has(p.slice(id.length + 1)))?.slice(id.length + 1) ?? null,
+  );
+  let tick = $state(Date.now());
+  const busy = $derived(asking != null || inFlight(last, tick));
+  const going = $derived(inFlight(last, tick) ? last.key : asking);
+  $effect(() => {
+    if (!busy && !(last && tick - (last.at ?? 0) < 120_000)) return;
+    const timer = setInterval(() => (tick = Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+  const lastWord = $derived(last ? t(`salon.voiture.ordre.${orderWord(last.key, last.value)}`) : '');
 
   let more = $state(false);
   let horn = $state(false);
@@ -99,25 +115,25 @@
   <!-- The orders -->
   <div class="controls">
     {#if can('locked')}
-      <button class="act" onclick={() => order('locked', locked !== true, locked === true ? 'salon.voiture.act_deverrouiller' : 'salon.voiture.act_verrouiller')}>
+      <button class="act" class:going={going === 'locked'} disabled={busy} onclick={() => order('locked', locked !== true, locked === true ? 'salon.voiture.act_deverrouiller' : 'salon.voiture.act_verrouiller')}>
         <Icon name={locked === true ? 'lock-open' : 'lock'} size={18} />{locked === true ? t('salon.voiture.deverrouiller') : t('salon.voiture.verrouiller')}
       </button>
     {/if}
     {#if can('climate')}
-      <button class="act" class:lit={climate} onclick={() => order('climate', !climate, climate ? 'salon.voiture.act_clim_arret' : 'salon.voiture.act_clim')}>
+      <button class="act" class:lit={climate} class:going={going === 'climate'} disabled={busy} onclick={() => order('climate', !climate, climate ? 'salon.voiture.act_clim_arret' : 'salon.voiture.act_clim')}>
         <Icon name="fan" size={18} />{climate ? t('salon.voiture.clim_arreter') : t('salon.voiture.clim_demarrer')}
       </button>
     {/if}
     {#if can('climate_max')}
-      <button class="act" onclick={() => order('climate_max', 'start', 'salon.voiture.act_clim_max')}><Icon name="fire" size={18} />{t('salon.voiture.clim_max')}</button>
+      <button class="act" class:going={going === 'climate_max'} disabled={busy} onclick={() => order('climate_max', 'start', 'salon.voiture.act_clim_max')}><Icon name="fire" size={18} />{t('salon.voiture.clim_max')}</button>
     {/if}
     {#if can('charging')}
-      <button class="act" class:lit={charging} onclick={() => order('charging', !charging, charging ? 'salon.voiture.act_charge_arret' : 'salon.voiture.act_charge')}>
+      <button class="act" class:lit={charging} class:going={going === 'charging'} disabled={busy} onclick={() => order('charging', !charging, charging ? 'salon.voiture.act_charge_arret' : 'salon.voiture.act_charge')}>
         <Icon name="bolt" size={18} />{charging ? t('salon.voiture.charge_arreter') : t('salon.voiture.charge_demarrer')}
       </button>
     {/if}
     {#if can('refresh')}
-      <button class="act" onclick={() => order('refresh', 'wake', 'salon.voiture.act_reveil')} title={t('salon.voiture.reveiller_aide')}><Icon name="repeat" size={18} />{t('salon.voiture.reveiller')}</button>
+      <button class="act" class:going={going === 'refresh'} disabled={busy} onclick={() => order('refresh', 'wake', 'salon.voiture.act_reveil')} title={t('salon.voiture.reveiller_aide')}><Icon name="repeat" size={18} />{t('salon.voiture.reveiller')}</button>
     {/if}
     {#if can('hazard') || can('valet') || can('charge_port_open')}
       <button class="act" aria-expanded={more} onclick={() => (more = !more)}><Icon name="dots" size={18} />{t('salon.voiture.plus')}</button>
@@ -126,20 +142,42 @@
   {#if more}
     <div class="controls more">
       {#if can('hazard')}
-        <button class="act" onclick={() => order('hazard', horn ? 'lights_horn' : 'lights', 'salon.voiture.act_detresse')}><Icon name="warning" size={18} />{t('salon.voiture.detresse')}</button>
+        <button class="act" class:going={going === 'hazard'} disabled={busy} onclick={() => order('hazard', horn ? 'lights_horn' : 'lights', 'salon.voiture.act_detresse')}><Icon name="warning" size={18} />{t('salon.voiture.detresse')}</button>
         <label class="check"><input type="checkbox" bind:checked={horn} />{t('salon.voiture.avec_klaxon')}</label>
       {/if}
       {#if can('charge_port_open')}
-        <button class="act" onclick={() => order('charge_port_open', v('charge_port_open') !== true, 'salon.voiture.act_trappe')}>
+        <button class="act" class:going={going === 'charge_port_open'} disabled={busy} onclick={() => order('charge_port_open', v('charge_port_open') !== true, 'salon.voiture.act_trappe')}>
           {v('charge_port_open') === true ? t('salon.voiture.trappe_fermer') : t('salon.voiture.trappe_ouvrir')}
         </button>
       {/if}
       {#if can('valet')}
-        <button class="act" onclick={() => order('valet', 'on', 'salon.voiture.act_voiturier')}>{t('salon.voiture.voiturier_on')}</button>
-        <button class="act" onclick={() => order('valet', 'off', 'salon.voiture.act_voiturier')}>{t('salon.voiture.voiturier_off')}</button>
+        <button class="act" class:going={going === 'valet'} disabled={busy} onclick={() => order('valet', 'on', 'salon.voiture.act_voiturier')}>{t('salon.voiture.voiturier_on')}</button>
+        <button class="act" class:going={going === 'valet'} disabled={busy} onclick={() => order('valet', 'off', 'salon.voiture.act_voiturier')}>{t('salon.voiture.voiturier_off')}</button>
       {/if}
       <p class="muted note">{t('salon.voiture.essai')}</p>
     </div>
+  {/if}
+
+  {#if inFlight(last, tick)}
+    <p class="order" data-state="going" role="status">
+      <span class="spin"></span>{lastWord} · {last.state === 'sending' ? t('salon.voiture.ordre.envoi') : `${t('salon.voiture.ordre.transmis')} ${elapsed(last.since, tick)}`}
+    </p>
+  {:else if asking}
+    <p class="order" data-state="going" role="status"><span class="spin"></span>{t(`salon.voiture.ordre.${orderWord(asking, hub.pending[`${id}/${asking}`])}`)} · {t('salon.voiture.ordre.envoi')}</p>
+  {:else if last}
+    <p class="order" data-state={last.state} role="status">
+      {#if last.state === 'done'}
+        <Icon name="ok" size={16} />{lastWord} · {t('salon.voiture.ordre.fait', { heure: clock(last.at) })}
+      {:else if last.state === 'failed'}
+        <Icon name="ko" size={16} />{lastWord} · {t('salon.voiture.ordre.echoue')}{last.message ? ` : ${last.message}` : ''}
+      {:else if last.state === 'no_answer'}
+        <Icon name="ko" size={16} />{lastWord} · {t('salon.voiture.ordre.sans_reponse')}
+      {:else if last.state === 'refused'}
+        <Icon name="ko" size={16} />{lastWord} · {t('salon.voiture.ordre.refuse', { why: last.message ?? '' })}
+      {:else}
+        <Icon name="clock" size={16} />{lastWord} · {t('salon.voiture.ordre.sans_nouvelles')}
+      {/if}
+    </p>
   {/if}
 
   <!-- Climate at the next start -->
@@ -186,7 +224,7 @@
       <div class="rows">
         {#each ['charge_limit_ac', 'charge_limit_dc'] as key (key)}
           <label class="row"><span>{label(key)}</span>
-            <select value={v(key)} onchange={(e) => order(key, Number(e.currentTarget.value), 'salon.voiture.act_limite')}>
+            <select value={v(key)} disabled={busy} onchange={(e) => order(key, Number(e.currentTarget.value), 'salon.voiture.act_limite')}>
               {#if !LIMITS.includes(v(key))}<option value={v(key)}>—</option>{/if}
               {#each LIMITS as l (l)}<option value={l}>{l} %</option>{/each}
             </select>
@@ -194,7 +232,7 @@
         {/each}
         {#if can('charging_current')}
           <label class="row"><span>{label('charging_current')}</span>
-            <select value={v('charging_current') ?? ''} onchange={(e) => order('charging_current', e.currentTarget.value, 'salon.voiture.act_intensite')}>
+            <select value={v('charging_current') ?? ''} disabled={busy} onchange={(e) => order('charging_current', e.currentTarget.value, 'salon.voiture.act_intensite')}>
               {#if v('charging_current') == null}<option value="">—</option>{/if}
               {#each ['100', '90', '60'] as c (c)}<option value={c}>{c} %</option>{/each}
             </select>
@@ -235,7 +273,7 @@
     {/if}
   </div>
 
-  {#if has('schedule')}<CarSchedule {id} />{/if}
+  {#if has('schedule')}<CarSchedule {id} {busy} />{/if}
   {#if has('driving_days') || has('driving_summary') || has('trips_month') || has('trips_today')}<CarTrips {id} />{/if}
 </section>
 
@@ -357,6 +395,55 @@
     background: var(--surface-2);
     color: var(--ink);
     cursor: pointer;
+  }
+
+  .act:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .act.going {
+    opacity: 1;
+    box-shadow: inset 0 0 0 2px var(--cool);
+  }
+
+  .order {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 8px 12px;
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+  }
+
+  .order[data-state='done'] {
+    background: var(--good-soft);
+    color: var(--good);
+  }
+
+  .order[data-state='failed'],
+  .order[data-state='no_answer'],
+  .order[data-state='refused'] {
+    background: var(--alert-soft);
+    color: var(--alert);
+  }
+
+  .spin {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--cool);
+    border-right-color: transparent;
+    animation: spin 0.9s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .act.lit {

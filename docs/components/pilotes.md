@@ -2009,8 +2009,10 @@ Au démarrage, `[sun]` est vérifié : au moins une façade, des `id` simples et
   trajet est estimée (départ + conduite + arrêt) : Hyundai ne la donne pas. Un ordre est **transmis**
   quand Hyundai l'accepte (`msgId`) ; son issue vient de `notifications/{voiture}/records` (toutes les
   10 s, 90 s au plus), puis l'état est relu ; un échec ou une absence de réponse est dit en
-  avertissement. Aucune confirmation ajoutée ; la garde officielle retient le déverrouillage demandé
-  par un agent (sens `lock`).
+  avertissement. `last_order` (texte JSON : `key`, `value`, `state`, `since`, `at`, `message`) dit où en
+  est le dernier ordre : `sending`, `sent`, puis `done`, `failed`, `no_answer` ou `refused`. Aucune
+  confirmation ajoutée ; la garde officielle retient le déverrouillage demandé par un agent (sens
+  `lock`).
 - **Pas fait** : carnet et historique long, écriture des départs des électriques récentes « EV5 »
   (EV6, EV9 : deux autres adresses), destination GPS, images 360°, Kia et Genesis, hors Europe.
 - **Tests** : `src/tests.rs` et `src/model.rs` (fixtures reconstituées et anonymisées de
