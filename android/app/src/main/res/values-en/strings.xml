@@ -198,6 +198,9 @@
     <string name="meross_in_house_help">Added by their address. Remove: the plug leaves the house, Moli keeps running; its name and history stay for its return.</string>
     <string name="meross_in_house_none">No Meross plug added by its address.</string>
     <string name="meross_in_house_no_moli">Moli does not answer: start it to remove a plug.</string>
+    <string name="sleep_title">Android may pause Moli while the tablet sleeps</string>
+    <string name="sleep_explained">Without this, Android stops Moli at times at night or in standby: no readings of the plugs, the car or the heating, and late automations. Once allowed, Moli stays awake all the time.</string>
+    <string name="sleep_allow">Keep Moli awake</string>
     <string name="hyundai_region">Region: Europe (the European Bluelink account). Type the account’s e-mail, password and PIN once: Moli keeps them in the vault and never asks again.</string>
     <string name="field_hyundai_username">Bluelink account e-mail</string>
     <string name="example_hyundai_username">you@example.com</string>

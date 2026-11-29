@@ -199,6 +199,9 @@
     <string name="meross_in_house_help">Ajoutées par leur adresse. Retirer : la prise sort de la maison, Moli continue ; son nom et son historique restent pour son retour.</string>
     <string name="meross_in_house_none">Aucune prise Meross ajoutée par son adresse.</string>
     <string name="meross_in_house_no_moli">Moli ne répond pas : démarrez-le pour retirer une prise.</string>
+    <string name="sleep_title">Android peut mettre Moli en pause quand la tablette dort</string>
+    <string name="sleep_explained">Sans cette autorisation, Android coupe Moli par moments la nuit ou en veille : plus de relevés des prises, de la voiture ni du chauffage, et des automatismes en retard. Moli reste éveillé tout le temps une fois autorisé.</string>
+    <string name="sleep_allow">Laisser Moli éveillé</string>
     <string name="hyundai_region">Région : Europe (le compte Bluelink européen). Saisissez l’e-mail, le mot de passe et le PIN du compte, une seule fois : Moli les range au coffre et ne les redemande plus.</string>
     <string name="field_hyundai_username">E-mail du compte Bluelink</string>
     <string name="example_hyundai_username">vous@example.com</string>

@@ -10,6 +10,8 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -117,6 +119,44 @@ public final class ManagementActivity extends Activity {
             startActivity(new Intent(this, DashboardActivity.class));
     }
 
+    /** Back from Android's settings: the notice goes once Moli may stay awake. */
+    @Override protected void onResume() {
+        super.onResume();
+        if (shownAsleep != !awake()) build();
+    }
+
+    /** Whether the notice is on the page (`build` decides). */
+    private boolean shownAsleep;
+
+    /** Android leaves Moli awake while the tablet sleeps: out of its battery
+     *  optimisation, its wake and Wi-Fi locks are kept (Doze otherwise
+     *  ignores them and cuts the network: readings stop for hours). */
+    private boolean awake() {
+        PowerManager power = getSystemService(PowerManager.class);
+        return power == null || power.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** « Android may pause Moli »: one touch opens Android's own question. */
+    private View sleepNotice() {
+        LinearLayout card = ui.card();
+        card.setBackground(ui.stroke(Look.CARD, Look.WARN, 14));
+        card.addView(ui.text(getString(R.string.sleep_title), 16, Look.INK, true));
+        card.addView(ui.text(getString(R.string.sleep_explained), 14, Look.MUTED, false));
+        Button allow = ui.primary(getString(R.string.sleep_allow));
+        allow.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+            } catch (Exception refused) {
+                // A tablet without the question: the list of apps, where Moli is chosen.
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, ui.dp(10), 0, 0);
+        card.addView(allow, lp);
+        return card;
+    }
+
     /** Turned: the tiles take the new width. */
     @Override public void onConfigurationChanged(Configuration changed) {
         super.onConfigurationChanged(changed);
@@ -135,6 +175,8 @@ public final class ManagementActivity extends Activity {
         page.setPadding(side, ui.dp(wide ? 28 : 16), side, ui.dp(32));
 
         page.addView(header(wide));
+        shownAsleep = !awake();
+        if (shownAsleep) page.addView(sleepNotice());
 
         int columns = ui.columns();
         backupLine = summary(lastBackup());
