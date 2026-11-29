@@ -1326,6 +1326,7 @@
   "pilotes.hyundai.driving_summary": "Driving history summary",
   "pilotes.hyundai.driving_months": "Month-by-month consumption",
   "pilotes.hyundai.trips_day": "Trips of the chosen day",
+  "pilotes.hyundai.last_order": "Last order",
   "pilotes.hyundai.trips_month": "Trips of the month",
   "pilotes.hyundai.trips_today": "Trips of the day",
   "pilotes.hyundai.programme_illisible": "Unreadable schedule: {why}",

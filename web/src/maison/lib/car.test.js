@@ -46,3 +46,15 @@ test('figures of a day and of a charge', () => {
   assert.equal(chargeEnds(30, 0), 1_800_000);
   assert.equal(chargeEnds(0, 0), null);
 });
+
+test('an order is named and followed while it travels', async () => {
+  const { orderWord, inFlight, elapsed } = await import('./car.js');
+  assert.equal(orderWord('locked', true), 'verrouiller');
+  assert.equal(orderWord('locked', false), 'deverrouiller');
+  assert.equal(orderWord('hazard', 'lights_horn'), 'detresse_klaxon');
+  assert.equal(orderWord('windows', 'vent'), 'vitres_vent');
+  assert.equal(inFlight({ state: 'sent', since: 0 }, 60_000), true);
+  assert.equal(inFlight({ state: 'sent', since: 0 }, 200_000), false, 'never stuck');
+  assert.equal(inFlight({ state: 'done', since: 0 }, 1000), false);
+  assert.equal(elapsed(0, 85_000), '1:25');
+});

@@ -106,3 +106,71 @@ export function planText(plan) {
 export function per100(row) {
   return typeof row?.kwh === 'number' && typeof row?.km === 'number' && row.km > 0 ? (row.kwh / row.km) * 100 : null;
 }
+
+/** The orders the car page sends (its settings are not orders: Moli keeps them). */
+export const ORDER_KEYS = new Set([
+  'locked',
+  'climate',
+  'climate_max',
+  'charging',
+  'refresh',
+  'hazard',
+  'charge_port_open',
+  'valet',
+  'charge_limit_ac',
+  'charge_limit_dc',
+  'charging_current',
+  'windows',
+  'v2l_limit',
+  'schedule',
+]);
+
+/** The words of an order (a catalogue key under `salon.voiture.ordre.`). */
+export function orderWord(key, value) {
+  const yes = value === true || value === 'true';
+  switch (key) {
+    case 'locked':
+      return yes ? 'verrouiller' : 'deverrouiller';
+    case 'climate':
+      return yes ? 'clim' : 'clim_arret';
+    case 'charging':
+      return yes ? 'charge' : 'charge_arret';
+    case 'charge_port_open':
+      return yes ? 'trappe_ouvrir' : 'trappe_fermer';
+    case 'hazard':
+      return value === 'lights_horn' ? 'detresse_klaxon' : 'detresse';
+    case 'valet':
+      return value === 'on' ? 'voiturier_on' : 'voiturier_off';
+    case 'windows':
+      return `vitres_${value}`;
+    case 'charge_limit_ac':
+    case 'charge_limit_dc':
+      return 'limite';
+    case 'charging_current':
+      return 'intensite';
+    case 'climate_max':
+      return 'clim_max';
+    case 'refresh':
+      return 'reveil';
+    case 'schedule':
+      return 'programme';
+    case 'v2l_limit':
+      return 'v2l';
+    default:
+      return 'autre';
+  }
+}
+
+/** How long Moli may follow an order (Hyundai's record: 90 s, then a read). */
+export const ORDER_WINDOW = 150_000;
+
+/** Whether the car's last order is still on its way at `now` (ms). */
+export function inFlight(order, now) {
+  return Boolean(order) && ['sending', 'sent'].includes(order.state) && now - (order.since ?? 0) < ORDER_WINDOW;
+}
+
+/** « 0:25 », the time since an order went. */
+export function elapsed(since, now) {
+  const s = Math.max(0, Math.round((now - since) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

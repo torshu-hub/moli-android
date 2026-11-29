@@ -7,7 +7,8 @@
   /** The car's two departures (charged and, if asked, warmed for that
    *  time) and its off-peak charging: one form, sent whole with one touch
    *  (Hyundai takes the plan whole). Nothing is sent before « Enregistrer ». */
-  let { id } = $props();
+  /** `busy`: an order of the car is on its way (Hyundai takes one at a time). */
+  let { id, busy = false } = $props();
 
   const current = $derived(editable(parsed(value(id, 'schedule'))));
   const known = $derived(value(id, 'schedule') != null);
@@ -84,7 +85,7 @@
 
     {#if problem}<p class="warn">{t(problem)}</p>{/if}
     <div class="actions">
-      <button class="act primary" disabled={!changed || !!problem || sending} onclick={save}><Icon name="save" size={18} />{t('salon.voiture.depart.enregistrer')}</button>
+      <button class="act primary" disabled={!changed || !!problem || sending || busy} onclick={save}><Icon name="save" size={18} />{t('salon.voiture.depart.enregistrer')}</button>
       {#if draft}<button class="act" onclick={() => (draft = null)}>{t('commun.annuler')}</button>{/if}
     </div>
     <p class="muted note">{t('salon.voiture.depart.aide')}</p>
