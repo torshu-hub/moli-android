@@ -1,11 +1,11 @@
 ---
 name: livrer
-description: Livrer une mission de Moli OS Android — PR, CI, fusion dans main, puis numéro et lien de l'APK. À utiliser quand le travail est prêt et que le propriétaire attend la livraison. Ne remplace pas PROJET.md : il ne fait que dérouler les étapes.
+description: Livrer une mission de Moli OS Android — PR, CI, fusion dans main, puis numéro et lien de l'APK. À utiliser quand le travail est prêt et que le propriétaire attend la livraison (y compris une PR de documentation seule). Pas pour un travail inachevé, ni pour le dépôt ai-coordination (sans fusion). Ne remplace pas PROJET.md : il ne fait que dérouler les étapes.
 ---
 
 # Livrer
 
-Les règles sont dans PROJET.md (« Travailler », « Accords ») ; les pièges Git/CI dans PIEGES.md. Ici, seulement l'ordre des gestes.
+Les règles sont dans PROJET.md (« Travailler », « Accords ») ; les pièges Git/CI dans PIEGES.md. Ici, seulement l'ordre des gestes. Les outils GitHub nommés ci-dessous peuvent manquer : leurs équivalents `gh api` sont dans PIEGES.
 
 1. **Avant d'éditer ETAT.md** : `git fetch origin main`, puis le relire s'il a bougé (conflit sinon). Mettre ETAT.md à jour dans la même PR : état actuel, pas un journal.
 2. **Contrôle** : `sh scripts/check.sh` si le Rust ou le catalogue a changé ; rien d'autre que la CI ne refait.
