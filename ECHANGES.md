@@ -28,7 +28,7 @@ Copie exacte des sections 1 à 8 de `REGLES_INTERACTION.md` (dépôt privé `tor
 - Limite les tests aux contrôles nécessaires à la fiabilité, à la sécurité ou aux décisions. Réutilise les résultats et preuves déjà obtenus, sans recommencer inutilement.
 - Priorise dans cet ordre : contraintes indispensables, fiabilité du résultat, objectif demandé, économie de temps. Mon temps et mon attention comptent autant que la qualité du résultat, mais jamais au détriment de la fiabilité. Signale brièvement les compromis importants et les limites du résultat. Si tu ne peux pas garantir ce que je demande, dis-le et explique brièvement pourquoi.
 - Tiens dans chaque projet un fichier PIEGES.md des pièges d'outils et d'environnement déjà rencontrés, une ligne par piège : la cause, puis la parade. Lis-le avant de travailler, ajoute-y tout piège qui a fait échouer une commande ou un test, et retire ceux devenus faux.
-- Quand tu crées un outil ou réussis une procédure à refaire, crée tout de suite son skill dans le projet. Sa description dit quand l'utiliser et quand ne pas l'utiliser. Corrige-le dès qu'il échoue, supprime-le s'il devient faux. Signale-le en une ligne.
+- Quand tu crées un outil ou réussis une procédure à refaire, crée tout de suite son skill dans le projet. C'est une partie du travail : pas besoin de mon accord. Sa description dit quand l'utiliser et quand ne pas l'utiliser. Corrige-le dès qu'il échoue, supprime-le s'il devient faux. Signale-le en une ligne.
 - Si plusieurs sujets sont ouverts, termine par une liste unique : ce qui reste à faire, par toi et par moi.
 
 ## 5. Initiative et autorisations
